@@ -60,10 +60,10 @@ json::value tfs::http::routes::handle_create_character(const json::object& body,
 	const auto sexValue = sexField->get_string();
 	if (sexValue == "female") {
 		sex = PLAYERSEX_FEMALE;
-		lookType = 128;
+		lookType = 136;
 	} else if (sexValue == "male") {
 		sex = PLAYERSEX_MALE;
-		lookType = 136;
+		lookType = 128;
 	} else {
 		// TODO: figure out response code and message
 		return make_error_response();
@@ -72,8 +72,8 @@ json::value tfs::http::routes::handle_create_character(const json::object& body,
 	const auto now = duration_cast<seconds>(system_clock::now().time_since_epoch()).count();
 
 	const auto& sessionResult = db.storeQuery(std::format(
-	    "SELECT `s`.`account_id`, `a`.`premium_ends_at` FROM `sessions` `s` INNER JOIN `accounts` `a` ON `a`.`id` = `s`.`account_id` WHERE `s`.`token` = FROM_BASE64({:s}) AND (`s`.`expired_at` IS NULL OR `s`.`expired_at` > {:d})",
-	    db.escapeString(sessionKeyField->get_string()), now));
+	    "SELECT `s`.`account_id`, `a`.`premium_ends_at` FROM `sessions` `s` INNER JOIN `accounts` `a` ON `a`.`id` = `s`.`account_id` WHERE `s`.`token` = FROM_BASE64({:s}) AND (`s`.`expired_at` IS NULL OR `s`.`expired_at` > NOW())",
+	    db.escapeString(sessionKeyField->get_string())));
 
 	if (!sessionResult) {
 		return make_error_response({.code = 1, .message = "Invalid session."});

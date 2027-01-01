@@ -96,10 +96,10 @@ json::value tfs::http::routes::handle_create_account(const json::object& body, s
 	const auto sexValue = sexField->get_string();
 	if (sexValue == "female") {
 		sex = PLAYERSEX_FEMALE;
-		lookType = 128;
+		lookType = 136;
 	} else if (sexValue == "male") {
 		sex = PLAYERSEX_MALE;
-		lookType = 136;
+		lookType = 128;
 	} else {
 		// TODO: figure out response code and message
 		return make_error_response();

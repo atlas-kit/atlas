@@ -50,14 +50,16 @@ auto router(const beast::http::request<beast::http::string_body>& req, std::stri
 	boost::system::error_code ec;
 	auto parsed_body = json::parse(req.body(), ec, &mr);
 	if (ec || !parsed_body.is_object()) {
-		spdlog::trace("Received request with invalid JSON body: {:s}", req.body());
+		// the body may contain credentials, never log it
+		spdlog::trace("Received request with invalid JSON body ({:d} bytes): {:s}", req.body().size(),
+		              ec ? ec.message() : "not an object");
 		return make_error_response({.code = 2, .message = "Invalid request body."});
 	}
 
 	const auto body = normalize_keys(parsed_body.get_object());
 	const auto typeField = body.if_contains("type");
 	if (!typeField || !typeField->is_string()) {
-		spdlog::trace("Received request with missing or invalid type field: {:s}", json::serialize(body));
+		spdlog::trace("Received request with missing or invalid type field");
 		return make_error_response({.code = 2, .message = "Invalid request type."});
 	}
 
