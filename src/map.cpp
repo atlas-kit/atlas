@@ -746,7 +746,7 @@ bool Map::getPathMatching(const std::shared_ptr<const Creature>& creature, const
 	bool sightClear = isSightClear(startPos, targetPos, true, true);
 
 	Position endPos;
-	AStarNodes nodes(pos.x, pos.y);
+	AStarNodes nodes(pos.x, pos.y, fpp.maxSearchDist ? fpp.maxSearchDist : Map::maxViewportX + Map::maxViewportY);
 
 	AStarNode* found = nullptr;
 	int32_t bestMatch = 0;
@@ -903,14 +903,15 @@ bool Map::getPathMatching(const std::shared_ptr<const Creature>& creature, const
 }
 
 // AStarNodes
-static_assert(AStarNodes::MAX_X >= Map::maxViewportX + Map::maxViewportY &&
-                  AStarNodes::MAX_Y >= Map::maxViewportX + Map::maxViewportY,
-              "the search grid must cover the default search range");
-
-AStarNodes::AStarNodes(uint16_t startX, uint16_t startY) : startX(startX), startY(startY)
+AStarNodes::AStarNodes(uint16_t startX, uint16_t startY, int32_t maxDistance) :
+    startX(startX),
+    startY(startY),
+    // Every step takes an iteration, so the search can't get any further than this
+    radius(std::min<int>(maxDistance, MAX_ITERATIONS))
 {
-	nodes = std::make_unique_for_overwrite<AStarNode[]>(GRID_SIZE);
-	state.assign(GRID_SIZE, NONE);
+	const size_t gridSize = (radius * 2 + 1) * (radius * 2 + 1);
+	nodes = std::make_unique_for_overwrite<AStarNode[]>(gridSize);
+	state.assign(gridSize, NONE);
 
 	int idx = index(startX, startY);
 	AStarNode& n = nodes[idx];

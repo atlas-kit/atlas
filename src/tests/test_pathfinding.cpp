@@ -163,10 +163,28 @@ BOOST_AUTO_TEST_CASE(test_custom_search_range)
 	BOOST_TEST(!field.findPath(6, 0, 5).has_value());
 }
 
-BOOST_AUTO_TEST_CASE(test_neighbors_outside_grid_are_skipped)
+BOOST_AUTO_TEST_CASE(test_search_range_larger_than_default)
 {
-	// The only way to the target goes around it, along the edge of the search grid. Tiles past the edge are walkable
-	// and within the requested range, so the search comes across them.
+	Field field{{1500, 1000, FLOOR}};
+	field.addTiles(0, 0, 300, 0);
+
+	for (int distance : {FOLLOW_SEARCH_DIST + 1, FOLLOW_SEARCH_DIST + 2, 40, 100}) {
+		BOOST_TEST_CONTEXT("target at " << distance)
+		{
+			auto steps = field.findPath(distance, 0, distance);
+			BOOST_REQUIRE(steps.has_value());
+			BOOST_TEST(*steps == static_cast<size_t>(distance - 1));
+		}
+	}
+
+	// Ranges past the iteration limit are accepted, but the limit still applies
+	BOOST_TEST(field.findPath(40, 0, 10000).has_value());
+	BOOST_TEST(!field.findPath(300, 0, 10000).has_value());
+}
+
+BOOST_AUTO_TEST_CASE(test_detour_past_default_range)
+{
+	// The only way to the target goes around it and past the default search range
 	Field field{{1300, 1000, FLOOR}};
 	field.addTiles(0, 0, 18, 0);
 	field.addTiles(18, 1, 18, 2);
