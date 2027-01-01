@@ -27,7 +27,7 @@ sudo apt install -y \
 
 > `libboost-dev` is required when `ENABLE_HTTP=ON` (the default) because Boost.Beast is header-only and ships only with that package on Debian/Ubuntu.
 
-> **Ubuntu 24.04 (noble)** does not ship `libsimdutf-dev`. Either upgrade to 24.10+/Debian 13+, or build simdutf from source:
+> **Ubuntu releases before 26.04** and **Debian 13 (trixie)** do not ship `libsimdutf-dev`. Either upgrade to Ubuntu 26.04+/Debian 14+, or build simdutf from source:
 >
 > ```bash
 > git clone --depth 1 --branch v5.7.2 https://github.com/simdutf/simdutf.git /tmp/simdutf
