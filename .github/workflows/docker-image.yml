@@ -68,7 +68,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
-          cache-to: ${{ github.ref == 'refs/heads/dev' && 'type=gha,mode=max' || '' }}
+          cache-to: type=gha,mode=max
 
       - name: Generate artifact attestation
         if: github.event_name != 'pull_request'
