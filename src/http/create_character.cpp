@@ -72,15 +72,28 @@ json::value tfs::http::routes::handle_create_character(const json::object& body,
 	const auto now = duration_cast<seconds>(system_clock::now().time_since_epoch()).count();
 
 	const auto& sessionResult = db.storeQuery(std::format(
-	    "SELECT `s`.`account_id`, `a`.`premium_ends_at` FROM `sessions` `s` INNER JOIN `accounts` `a` ON `a`.`id` = `s`.`account_id` WHERE `s`.`token` = FROM_BASE64({:s}) AND (`s`.`expired_at` IS NULL OR `s`.`expired_at` > NOW())",
+	    "SELECT `s`.`account_id`, INET6_NTOA(`s`.`ip`) AS `session_ip`, `a`.`premium_ends_at` FROM `sessions` `s` INNER JOIN `accounts` `a` ON `a`.`id` = `s`.`account_id` WHERE `s`.`token` = FROM_BASE64({:s}) AND (`s`.`expired_at` IS NULL OR `s`.`expired_at` > NOW())",
 	    db.escapeString(sessionKeyField->get_string())));
 
 	if (!sessionResult) {
 		return make_error_response({.code = 1, .message = "Invalid session."});
 	}
 
+	// same restriction as the game login, otherwise a session could be exchanged for one locked to another IP
+	const auto sessionIP = boost::asio::ip::make_address(sessionResult->getString("session_ip"));
+	if (!sessionIP.is_loopback() && sessionIP != boost::asio::ip::make_address(ip)) {
+		return make_error_response(
+		    {.code = 1, .message = "Your game session is already locked to a different IP. Please log in again."});
+	}
+
 	const uint32_t accountId = sessionResult->getNumber<uint32_t>("account_id");
 	const int64_t premiumEndsAt = sessionResult->getNumber<int64_t>("premium_ends_at");
+
+	// holds the database lock, so concurrent requests cannot exceed the character limit
+	DBTransaction tx;
+	if (!tx.begin()) {
+		return make_error_response();
+	}
 
 	if (db.storeQuery(std::format("SELECT 1 FROM `players` WHERE `name` = {:s}", db.escapeString(characterName)))) {
 		return make_error_response(
@@ -97,6 +110,10 @@ json::value tfs::http::routes::handle_create_character(const json::object& body,
 	if (!db.executeQuery(std::format(
 	        "INSERT INTO `players` (`name`, `account_id`, `sex`, `looktype`) VALUES ({:s}, {:d}, {:d}, {:d})",
 	        db.escapeString(characterName), accountId, static_cast<uint32_t>(sex), lookType))) {
+		return make_error_response();
+	}
+
+	if (!tx.commit()) {
 		return make_error_response();
 	}
 

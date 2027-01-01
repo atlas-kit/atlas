@@ -26,11 +26,19 @@ struct CreateAccountFixture
 		tfs::http::tests::mock_vocations();
 
 		db.connect();
-		transaction.begin();
+		deleteAccounts();
+	}
+
+	~CreateAccountFixture() { deleteAccounts(); }
+
+	// the handler commits its own transaction, so the created accounts must be explicitly deleted
+	void deleteAccounts()
+	{
+		db.executeQuery(
+		    "DELETE FROM `accounts` WHERE `email` IN ('newuser@example.com', 'a.rather.long.address.for.testing@mail.example.com', 'outfit.female@example.com', 'outfit.male@example.com')");
 	}
 
 	Database& db = Database::getInstance();
-	DBTransaction transaction;
 
 	std::string_view ip = "74.125.224.72";
 
