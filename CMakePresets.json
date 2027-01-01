@@ -142,6 +142,9 @@
       "description": "Linux Debug build with Address Sanitizer",
       "cacheVariables": {
         "ENABLE_ASAN": "ON",
+        "OPTIONS_ENABLE_IPO": "OFF",
+        "CMAKE_JOB_POOLS": "link=2",
+        "CMAKE_JOB_POOL_LINK": "link",
         "BUILD_TESTING": "ON",
         "VCPKG_INSTALLED_DIR": "${sourceDir}/vcpkg_installed/x64-linux-debug-asan"
       }
