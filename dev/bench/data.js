@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798841057961,
+  "lastUpdate": 1798845127498,
   "repoUrl": "https://github.com/atlas-kit/atlas",
   "entries": {
     "Benchmark": [
@@ -10740,6 +10740,180 @@ window.BENCHMARK_DATA = {
             "value": 215761.4819390248,
             "unit": "ns/iter",
             "extra": "iterations: 6395\ncpu: 215749.07834245477 ns\nthreads: 1"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "165433732+alysonjacomin@users.noreply.github.com",
+            "name": "ALS",
+            "username": "alysonjacomin"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "3ddddd19b0c6901d7fdaecde1ce4946d9b909b54",
+          "message": "Feat: add missing references to smart pointers (#394)\n\nCo-authored-by: Ranieri Althoff <ranisalt@gmail.com>",
+          "timestamp": "2027-01-01T23:56:21+01:00",
+          "tree_id": "a80fe4a3bb530b697913f7270157d135589dcbe9",
+          "url": "https://github.com/atlas-kit/atlas/commit/3ddddd19b0c6901d7fdaecde1ce4946d9b909b54"
+        },
+        "date": 1798845126427,
+        "tool": "googlecpp",
+        "benches": [
+          {
+            "name": "bench_base64_encode/1",
+            "value": 389.9035967965423,
+            "unit": "ns/iter",
+            "extra": "iterations: 3621695\ncpu: 389.8526957681417 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_base64_encode/8",
+            "value": 418.7093123213971,
+            "unit": "ns/iter",
+            "extra": "iterations: 3342099\ncpu: 418.62234212690885 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_base64_encode/64",
+            "value": 464.632849273828,
+            "unit": "ns/iter",
+            "extra": "iterations: 3040122\ncpu: 464.62302269448395 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_base64_encode/512",
+            "value": 787.5016331312887,
+            "unit": "ns/iter",
+            "extra": "iterations: 1777873\ncpu: 787.4978477090318 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_base64_encode/1024",
+            "value": 1214.0024518074438,
+            "unit": "ns/iter",
+            "extra": "iterations: 1149764\ncpu: 1213.9749096336302 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_base64_decode/1",
+            "value": 347.76820304201146,
+            "unit": "ns/iter",
+            "extra": "iterations: 4015208\ncpu: 347.7590500915518 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_base64_decode/8",
+            "value": 368.759147704833,
+            "unit": "ns/iter",
+            "extra": "iterations: 3788218\ncpu: 368.7488687293074 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_base64_decode/64",
+            "value": 577.6520638726112,
+            "unit": "ns/iter",
+            "extra": "iterations: 2434283\ncpu: 577.6363039958785 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_base64_decode/512",
+            "value": 2065.1503904486785,
+            "unit": "ns/iter",
+            "extra": "iterations: 675249\ncpu: 2065.1197676708907 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_base64_decode/1024",
+            "value": 3769.785275112357,
+            "unit": "ns/iter",
+            "extra": "iterations: 370176\ncpu: 3769.688521135898 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_rsa_load_pem",
+            "value": 18504.332615074625,
+            "unit": "ns/iter",
+            "extra": "iterations: 75646\ncpu: 18503.48081854956 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_rsa_decrypt/128",
+            "value": 140421.19647129494,
+            "unit": "ns/iter",
+            "extra": "iterations: 10032\ncpu: 140415.01485247206 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_xtea_expand_key",
+            "value": 26.078111678465028,
+            "unit": "ns/iter",
+            "extra": "iterations: 53466064\ncpu: 26.07652858082091 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_xtea_encrypt/8",
+            "value": 116.90330051022652,
+            "unit": "ns/iter",
+            "extra": "iterations: 12049743\ncpu: 116.89598815510007 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_xtea_encrypt/64",
+            "value": 327.78869650380557,
+            "unit": "ns/iter",
+            "extra": "iterations: 4296706\ncpu: 327.77908728221115 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_xtea_encrypt/512",
+            "value": 2482.948431167482,
+            "unit": "ns/iter",
+            "extra": "iterations: 568735\ncpu: 2482.9097927857433 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_xtea_encrypt/4096",
+            "value": 19471.165077947637,
+            "unit": "ns/iter",
+            "extra": "iterations: 71651\ncpu: 19471.007717966255 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_xtea_encrypt/32768",
+            "value": 153483.59249862272,
+            "unit": "ns/iter",
+            "extra": "iterations: 9065\ncpu: 153478.3976833975 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_xtea_encrypt/65496",
+            "value": 306596.0562637204,
+            "unit": "ns/iter",
+            "extra": "iterations: 4550\ncpu: 306583.8841758244 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_xtea_decrypt/8",
+            "value": 118.52476469348537,
+            "unit": "ns/iter",
+            "extra": "iterations: 11771880\ncpu: 118.52180730690431 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_xtea_decrypt/64",
+            "value": 340.9486306865632,
+            "unit": "ns/iter",
+            "extra": "iterations: 4056741\ncpu: 340.93627668120774 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_xtea_decrypt/512",
+            "value": 2541.3690970332877,
+            "unit": "ns/iter",
+            "extra": "iterations: 549533\ncpu: 2541.188865818796 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_xtea_decrypt/4096",
+            "value": 20331.61410069813,
+            "unit": "ns/iter",
+            "extra": "iterations: 68720\ncpu: 20330.86785506407 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_xtea_decrypt/32768",
+            "value": 160532.42222990812,
+            "unit": "ns/iter",
+            "extra": "iterations: 8673\ncpu: 160525.271532342 ns\nthreads: 1"
+          },
+          {
+            "name": "bench_xtea_decrypt/65496",
+            "value": 320789.9027522974,
+            "unit": "ns/iter",
+            "extra": "iterations: 4360\ncpu: 320758.3628440368 ns\nthreads: 1"
           }
         ]
       }
