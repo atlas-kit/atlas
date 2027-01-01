@@ -74,7 +74,8 @@ jobs:
       VCPKG_INSTALLED_DIR: ${{ github.workspace }}/vcpkg_installed/x64-linux-debug-asan-${{ matrix.backend }}
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg_cache
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg_cache,readwrite
-      CCACHE_SLOPPINESS: pch_defines,time_macros
+      # Hash the headers listed in the depfile instead of running the preprocessor on every cache miss.
+      CCACHE_DEPEND: "true"
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
@@ -117,6 +118,6 @@ jobs:
           LSAN_OPTIONS: exitcode=0
         with:
           configurePreset: linux-debug-asan
-          configurePresetAdditionalArgs: "['-DUSE_BOOST_MYSQL=${{ matrix.use_boost_mysql }}', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache', '-DCMAKE_LINKER_TYPE=MOLD']"
+          configurePresetAdditionalArgs: "['-DUSE_BOOST_MYSQL=${{ matrix.use_boost_mysql }}', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache', '-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON', '-DCMAKE_LINKER_TYPE=MOLD']"
           buildPreset: linux-debug-asan
           testPreset: linux-debug-asan

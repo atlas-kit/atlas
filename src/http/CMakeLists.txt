@@ -20,7 +20,6 @@ set(http_SRC
 	)
 
 add_library(http OBJECT ${http_SRC})
-target_precompile_headers(http PRIVATE ${CMAKE_SOURCE_DIR}/src/otpch.h)
 target_link_libraries(http PRIVATE Boost::json)
 
 if(NOT MSVC)

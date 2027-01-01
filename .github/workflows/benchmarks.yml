@@ -43,7 +43,8 @@ jobs:
       VCPKG_INSTALLED_DIR: ${{ github.workspace }}/vcpkg_installed/x64-linux-benchmarks
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg_cache
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg_cache,readwrite
-      CCACHE_SLOPPINESS: pch_defines,time_macros
+      # Hash the headers listed in the depfile instead of running the preprocessor on every cache miss.
+      CCACHE_DEPEND: "true"
       BENCH_OUTPUT_DIR: ${{ github.workspace }}/benchmark_results
 
     steps:
@@ -80,7 +81,7 @@ jobs:
         uses: lukka/run-cmake@5d55ea7949e25f69f0ecb516d8d572297e03a956 # v10.9
         with:
           configurePreset: linux-release-benchmarks
-          configurePresetAdditionalArgs: "['-DCMAKE_CXX_COMPILER_LAUNCHER=ccache']"
+          configurePresetAdditionalArgs: "['-DCMAKE_CXX_COMPILER_LAUNCHER=ccache', '-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON']"
           buildPreset: linux-release-benchmarks
           # Skip the server and the unit tests: linking them with LTO takes longer than everything else here.
           buildPresetAdditionalArgs: "['--target', 'benchmarks']"

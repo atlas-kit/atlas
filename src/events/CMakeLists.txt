@@ -19,4 +19,3 @@ set(events_HDR
 set(events_HDR ${events_HDR} PARENT_SCOPE)
 
 add_library(events OBJECT ${events_SRC} ${events_HDR})
-target_precompile_headers(events PRIVATE ${CMAKE_SOURCE_DIR}/src/otpch.h)

@@ -45,4 +45,3 @@ set(luamodules_SRC
 	)
 
 add_library(luascript OBJECT ${lua_SRC} ${luamodules_SRC})
-target_precompile_headers(luascript PRIVATE ${CMAKE_SOURCE_DIR}/src/otpch.h)

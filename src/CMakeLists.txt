@@ -153,7 +153,6 @@ else ()
 endif ()
 
 add_library(tfslib ${tfs_SRC})
-target_precompile_headers(tfslib PRIVATE otpch.h)
 target_compile_definitions(tfslib PRIVATE SPDLOG_HEADER_ONLY)
 target_link_libraries(tfslib PRIVATE
 	Boost::iostreams
