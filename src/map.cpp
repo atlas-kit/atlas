@@ -314,7 +314,7 @@ void Map::moveCreature(const std::shared_ptr<Creature>& creature, const std::sha
 	for (const auto& spectator : spectators) {
 		if (const auto& tmpPlayer = spectator->asPlayer()) {
 			if (tmpPlayer->canSeeCreature(creature)) {
-				oldStackPosVector.push_back(oldTile->getClientIndexOfCreature(tmpPlayer, creature));
+				oldStackPosVector.push_back(oldTile->getStackposOfCreature(tmpPlayer, creature));
 			} else {
 				oldStackPosVector.push_back(-1);
 			}
@@ -356,9 +356,18 @@ void Map::moveCreature(const std::shared_ptr<Creature>& creature, const std::sha
 		if (const auto& tmpPlayer = spectator->asPlayer()) {
 			// Use the correct stackpos
 			int32_t stackpos = oldStackPosVector[i++];
-			if (stackpos != -1) {
-				tmpPlayer->sendCreatureMove(creature, newPos, newTile->getClientIndexOfCreature(tmpPlayer, creature),
-				                            oldPos, stackpos, teleport);
+			if (!tmpPlayer->canSeeCreature(creature)) {
+				continue;
+			}
+
+			// A stackpos is -1 when the creature is outside of the client-visible stack of that tile
+			tmpPlayer->sendCreatureMove(creature, newPos, newTile->getStackposOfCreature(tmpPlayer, creature), oldPos,
+			                            stackpos, teleport);
+
+			// When walking into a tile that doesn't fit in the client stack, the player takes its last slot. The client
+			// can't tell that from the move alone, and the next move would be sent from that slot.
+			if (tmpPlayer == creature && !teleport && newTile->getClientStackSize(tmpPlayer) > MAX_STACKPOS) {
+				tmpPlayer->sendUpdateTile(newTile, newPos);
 			}
 		}
 	}

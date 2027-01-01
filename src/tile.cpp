@@ -1142,8 +1142,7 @@ int32_t Tile::getThingIndex(const std::shared_ptr<const Thing>& thing) const
 	return -1;
 }
 
-int32_t Tile::getClientIndexOfCreature(const std::shared_ptr<const Player>& player,
-                                       const std::shared_ptr<const Creature>& creature) const
+int32_t Tile::getClientStackSize(const std::shared_ptr<const Player>& player) const
 {
 	int32_t n = ground ? 1 : 0;
 
@@ -1152,15 +1151,13 @@ int32_t Tile::getClientIndexOfCreature(const std::shared_ptr<const Player>& play
 	}
 
 	if (const CreatureVector* creatures = getCreatures()) {
-		for (const auto& tileCreature : *creatures | std::views::reverse) {
-			if (tileCreature == creature) {
-				return n;
-			} else if (player->canSeeCreature(tileCreature)) {
+		for (const auto& creature : *creatures) {
+			if (player->canSeeCreature(creature)) {
 				++n;
 			}
 		}
 	}
-	return -1;
+	return n;
 }
 
 int32_t Tile::getStackposOfCreature(const std::shared_ptr<const Player>& player,

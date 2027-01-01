@@ -2578,7 +2578,7 @@ void ProtocolGame::sendUpdateTileItem(const Position& pos, uint32_t stackpos, co
 
 void ProtocolGame::sendRemoveTileThing(const Position& pos, uint32_t stackpos)
 {
-	if (!canSee(pos)) {
+	if (stackpos >= MAX_STACKPOS || !canSee(pos)) {
 		return;
 	}
 
@@ -2678,7 +2678,7 @@ void ProtocolGame::sendAddCreature(const std::shared_ptr<const Creature>& creatu
 		return;
 	}
 
-	if (stackpos >= MAX_STACKPOS) {
+	if (stackpos < 0 || stackpos >= MAX_STACKPOS) {
 		return;
 	}
 
@@ -2702,9 +2702,7 @@ void ProtocolGame::sendMoveCreature(const std::shared_ptr<const Creature>& creat
                                     int32_t newStackPos, const Position& oldPos, int32_t oldStackPos, bool teleport)
 {
 	if (creature == player) {
-		if (oldStackPos >= MAX_STACKPOS) {
-			sendMapDescription(newPos);
-		} else if (teleport) {
+		if (teleport) {
 			sendRemoveTileThing(oldPos, oldStackPos);
 			sendMapDescription(newPos);
 		} else {
@@ -2760,7 +2758,7 @@ void ProtocolGame::sendMoveCreature(const std::shared_ptr<const Creature>& creat
 			writeToOutputBuffer(msg);
 		}
 	} else if (canSee(oldPos) && canSee(newPos)) {
-		if (teleport || (oldPos.z == 7 && newPos.z >= 8) || oldStackPos >= MAX_STACKPOS) {
+		if (teleport || (oldPos.z == 7 && newPos.z >= 8) || oldStackPos < 0 || newStackPos < 0) {
 			sendRemoveTileThing(oldPos, oldStackPos);
 			sendAddCreature(creature, newPos, newStackPos);
 		} else {

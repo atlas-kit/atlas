@@ -202,8 +202,8 @@ public:
 
 	bool hasHeight(uint32_t n) const;
 
-	int32_t getClientIndexOfCreature(const std::shared_ptr<const Player>& player,
-	                                 const std::shared_ptr<const Creature>& creature) const;
+	// Ground, top items and creatures visible to the player, including those that don't fit in the client stack
+	int32_t getClientStackSize(const std::shared_ptr<const Player>& player) const;
 	int32_t getStackposOfCreature(const std::shared_ptr<const Player>& player,
 	                              const std::shared_ptr<const Creature>& creature) const;
 	int32_t getStackposOfItem(const std::shared_ptr<const Player>& player,
