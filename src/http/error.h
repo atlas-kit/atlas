@@ -30,6 +30,6 @@ private:
 	boost::json::object obj = {};
 };
 
-boost::json::value make_error_response(detail::ErrorResponseParams params = {});
+boost::json::value make_error_response(const detail::ErrorResponseParams& params = {});
 
 } // namespace tfs::http

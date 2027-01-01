@@ -4,7 +4,7 @@
 
 namespace json = boost::json;
 
-json::value tfs::http::make_error_response(detail::ErrorResponseParams params /*= {}*/)
+json::value tfs::http::make_error_response(const detail::ErrorResponseParams& params /*= {}*/)
 {
 	json::object obj;
 
