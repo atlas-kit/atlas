@@ -71,6 +71,8 @@ public:
 	                                const std::shared_ptr<const Tile>& tile);
 
 private:
+	int gridSize() const { return (radius * 2 + 1) * (radius * 2 + 1); }
+
 	inline int index(uint16_t x, uint16_t y) const
 	{
 		int dx = static_cast<int>(x) - startX;

@@ -910,12 +910,10 @@ AStarNodes::AStarNodes(uint16_t startX, uint16_t startY, int32_t maxDistance) :
     startX(startX),
     startY(startY),
     // Every step takes an iteration, so the search can't get any further than this
-    radius(std::min<int>(maxDistance, MAX_ITERATIONS))
+    radius(std::min<int>(maxDistance, MAX_ITERATIONS)),
+    nodes(std::make_unique_for_overwrite<AStarNode[]>(gridSize())),
+    state(gridSize(), NONE)
 {
-	const size_t gridSize = (radius * 2 + 1) * (radius * 2 + 1);
-	nodes = std::make_unique_for_overwrite<AStarNode[]>(gridSize);
-	state.assign(gridSize, NONE);
-
 	int idx = index(startX, startY);
 	AStarNode& n = nodes[idx];
 	n.parent = nullptr;
