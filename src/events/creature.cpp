@@ -29,6 +29,16 @@ struct CreatureHandlers
 	int32_t onKill = -1;
 } creatureHandlers;
 
+void restoreDamageSign(CombatDamage& damage)
+{
+	if (damage.primary.type != COMBAT_HEALING && damage.primary.type != COMBAT_NONE) {
+		damage.primary.value = -std::abs(damage.primary.value);
+	}
+	if (damage.secondary.type != COMBAT_HEALING && damage.secondary.type != COMBAT_NONE) {
+		damage.secondary.value = -std::abs(damage.secondary.value);
+	}
+}
+
 void loadCreatureScripts()
 {
 	creatureHandlers = {};
@@ -263,17 +273,23 @@ void onUpdateStorage(const std::shared_ptr<Creature>& creature, uint32_t key, st
 void onChangeHealth(const std::shared_ptr<Creature>& creature, const std::shared_ptr<Creature>& attacker,
                     CombatDamage& damage)
 {
-	if (const auto& monster = creature->asMonster()) {
-		monster->onHealthChange(attacker, damage);
-	}
+	// Damage reaches the callbacks as a positive value, so its sign has to be restored once the last one has run.
+	const auto& monster = creature->asMonster();
+	const bool monsterCallbackRan = monster && monster->onHealthChange(attacker, damage);
 
 	// Creature:onChangeHealth(attacker, primaryDamage, primaryType, secondaryDamage, secondaryType, origin)
 	if (creatureHandlers.onChangeHealth == -1) {
+		if (monsterCallbackRan) {
+			restoreDamageSign(damage);
+		}
 		return;
 	}
 
 	if (!tfs::lua::reserveScriptEnv()) {
 		std::cout << "[Error - tfs::events::creature::onChangeHealth] Call stack overflow" << std::endl;
+		if (monsterCallbackRan) {
+			restoreDamageSign(damage);
+		}
 		return;
 	}
 
@@ -299,6 +315,9 @@ void onChangeHealth(const std::shared_ptr<Creature>& creature, const std::shared
 
 	if (tfs::lua::protectedCall(L, 7, 4) != 0) {
 		tfs::lua::reportError(L, tfs::lua::popString(L));
+		if (monsterCallbackRan) {
+			restoreDamageSign(damage);
+		}
 	} else {
 		damage.primary.value = std::abs(tfs::lua::getNumber<int32_t>(L, -4, damage.primary.value));
 		damage.primary.type = tfs::lua::getNumber<CombatType_t>(L, -3, damage.primary.type);
@@ -306,12 +325,7 @@ void onChangeHealth(const std::shared_ptr<Creature>& creature, const std::shared
 		damage.secondary.type = tfs::lua::getNumber<CombatType_t>(L, -1, damage.secondary.type);
 		lua_pop(L, 4);
 
-		if (damage.primary.type != COMBAT_HEALING && damage.primary.type != COMBAT_NONE) {
-			damage.primary.value = -damage.primary.value;
-		}
-		if (damage.secondary.type != COMBAT_HEALING && damage.secondary.type != COMBAT_NONE) {
-			damage.secondary.value = -damage.secondary.value;
-		}
+		restoreDamageSign(damage);
 	}
 
 	tfs::lua::resetScriptEnv();
