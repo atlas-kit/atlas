@@ -1,5 +1,10 @@
 name: Create and publish a Docker image
 
+# Only superseded pull request builds are cancelled, a publish always runs to completion.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 on:
   push:
     branches:
@@ -12,6 +17,16 @@ on:
   pull_request:
     branches:
       - dev
+
+    paths:
+      - .dockerignore
+      - .github/workflows/docker-image.yml
+      - cmake/**
+      - src/**
+      - CMakeLists.txt
+      - Dockerfile
+      - LICENSE
+      - key.pem
 
 jobs:
   # Push image to GitHub Package Registry.
@@ -52,6 +67,8 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: ${{ github.ref == 'refs/heads/dev' && 'type=gha,mode=max' || '' }}
 
       - name: Generate artifact attestation
         if: github.event_name != 'pull_request'

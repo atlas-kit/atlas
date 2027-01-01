@@ -53,7 +53,16 @@ jobs:
       - uses: leafo/gh-actions-lua@v13
       - uses: leafo/gh-actions-luarocks@v6
 
+      - name: Cache LuaFormatter
+        id: cache-luaformatter
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5
+        with:
+          path: ~/.luarocks
+          # Bump the suffix to pick up a newer LuaFormatter.
+          key: luaformatter-${{ runner.os }}-1
+
       - name: Install LuaFormatter
+        if: steps.cache-luaformatter.outputs.cache-hit != 'true'
         run: luarocks install --server=https://luarocks.org/dev luaformatter
 
       - name: Run LuaFormatter
