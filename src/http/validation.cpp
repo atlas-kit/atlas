@@ -2,6 +2,8 @@
 
 #include "validation.h"
 
+#include "../game.h"
+
 #include <ranges>
 #include <regex>
 
@@ -13,8 +15,10 @@ namespace tfs::http {
 
 std::optional<std::string_view> is_valid_character_name(std::string_view name)
 {
-	if (name.length() < 2 || name.length() > 29) {
-		return "A name must have at least 2 but no more than 29 letters.";
+	if (name.length() < 2 || name.length() > PLAYER_NAME_LENGTH) {
+		static const auto message =
+		    std::format("A name must have at least 2 but no more than {:d} letters.", PLAYER_NAME_LENGTH);
+		return message;
 	}
 
 	if (name[0] == ' ') {

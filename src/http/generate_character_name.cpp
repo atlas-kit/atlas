@@ -1,5 +1,6 @@
 #include "../otpch.h"
 
+#include "../game.h"
 #include "../tools.h"
 #include "router.h"
 
@@ -44,7 +45,10 @@ std::string generate_name()
 
 json::value tfs::http::routes::handle_generate_character_name(const json::object&, std::string_view)
 {
-	const auto name = std::format("{} {}", generate_name(), generate_name());
+	std::string name;
+	do {
+		name = std::format("{} {}", generate_name(), generate_name());
+	} while (name.size() > PLAYER_NAME_LENGTH);
 
 	return {{"GeneratedName", name}};
 }
