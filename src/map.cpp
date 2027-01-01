@@ -755,7 +755,7 @@ bool Map::getPathMatching(const std::shared_ptr<const Creature>& creature, const
 	while (n) {
 		iterations++;
 
-		if (iterations >= AStarNodes::GRID_SIZE) {
+		if (iterations >= AStarNodes::MAX_ITERATIONS) {
 			return false;
 		}
 
@@ -851,8 +851,8 @@ bool Map::getPathMatching(const std::shared_ptr<const Creature>& creature, const
 			} else {
 				// Does not exist in the open/closed list, create a new node
 				if (!nodes.createNode(n, pos.x, pos.y, g, newf)) {
-					// Limit of nodes reached
-					return false;
+					// Outside the search grid
+					continue;
 				}
 			}
 		}
@@ -903,9 +903,13 @@ bool Map::getPathMatching(const std::shared_ptr<const Creature>& creature, const
 }
 
 // AStarNodes
+static_assert(AStarNodes::MAX_X >= Map::maxViewportX + Map::maxViewportY &&
+                  AStarNodes::MAX_Y >= Map::maxViewportX + Map::maxViewportY,
+              "the search grid must cover the default search range");
+
 AStarNodes::AStarNodes(uint16_t startX, uint16_t startY) : startX(startX), startY(startY)
 {
-	nodes.resize(GRID_SIZE);
+	nodes = std::make_unique_for_overwrite<AStarNode[]>(GRID_SIZE);
 	state.assign(GRID_SIZE, NONE);
 
 	int idx = index(startX, startY);

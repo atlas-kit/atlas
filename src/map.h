@@ -43,11 +43,15 @@ enum NodeState : uint8_t
 class AStarNodes
 {
 public:
-	static constexpr int MAX_X = 9; // Same as maxViewportX
-	static constexpr int MAX_Y = 7; // Same as maxViewportY
+	// The search covers up to Map::maxViewportX + Map::maxViewportY tiles from the start, on either axis
+	static constexpr int MAX_X = 22;
+	static constexpr int MAX_Y = 22;
 	static constexpr int GRID_W = MAX_X * 2 + 1;
 	static constexpr int GRID_H = MAX_Y * 2 + 1;
 	static constexpr int GRID_SIZE = GRID_W * GRID_H;
+
+	// Nodes to expand before giving up, so that unreachable targets do not search the whole grid
+	static constexpr int MAX_ITERATIONS = 285;
 
 	AStarNodes(uint16_t startX, uint16_t startY);
 	AStarNode* createNode(AStarNode* parent, uint16_t x, uint16_t y, uint16_t g, uint16_t f);
@@ -74,7 +78,7 @@ private:
 	uint16_t startX;
 	uint16_t startY;
 
-	std::vector<AStarNode> nodes;
+	std::unique_ptr<AStarNode[]> nodes; // uninitialized where state is NONE
 	std::vector<NodeState> state;
 
 	struct NodeCompare
