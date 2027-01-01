@@ -1,6 +1,6 @@
 # Compiling with Docker
 
-The repository ships a multi-stage `Dockerfile` based on Debian Forky Slim. It produces a small runtime image containing only the `tfs` binary and the libraries it needs.
+The repository ships a multi-stage `Dockerfile` based on Ubuntu 26.04 LTS (Resolute). It produces a small runtime image containing only the `tfs` binary and the libraries it needs.
 
 ## Building the image
 
