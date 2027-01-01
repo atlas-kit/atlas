@@ -111,6 +111,6 @@ After building, copy `config.lua.dist` to `config.lua`, edit it, then run from t
 
 ## Troubleshooting
 
-- **"Boost not found" / version too old** — Atlas requires Boost 1.71+ (1.75+ when HTTP is enabled). Install a newer Boost from your distro's backports or use the vcpkg path.
+- **"Boost not found" / version too old** — Atlas requires Boost 1.81+. Install a newer Boost from your distro's backports or use the vcpkg path.
 - **GCC version error / `'print' file not found`** — you need GCC 14+ for the C++23 features used by Atlas (`<print>`, `std::move_only_function`, `std::views::as_const`). On Ubuntu 24.04: `sudo apt install g++-14` and `export CC=gcc-14 CXX=g++-14`.
 - **vcpkg builds slow on first run** — vcpkg compiles every dependency from source on the first invocation. Subsequent builds reuse the binary cache.

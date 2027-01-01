@@ -17,12 +17,11 @@ endif ()
 
 set(VCPKG_MANIFEST_NO_DEFAULT_FEATURES ON)
 
-set(BOOST_REQUIRED_VERSION 1.71.0)
+set(BOOST_REQUIRED_VERSION 1.81.0)
 
 option(ENABLE_HTTP "Enable HTTP support" ON)
 if (ENABLE_HTTP)
     list(APPEND VCPKG_MANIFEST_FEATURES "http")
-    set(BOOST_REQUIRED_VERSION 1.75.0)
 endif ()
 
 option(USE_LIBMYSQL "Use libmysql instead of libmariadb (vcpkg only)" OFF)
