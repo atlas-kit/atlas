@@ -1,4 +1,4 @@
-FROM docker.io/ubuntu:resolute-20260421 AS build
+FROM docker.io/ubuntu:resolute-20261123 AS build
 RUN apt-get update -q && apt-get install -yq \
   build-essential \
   cmake \
@@ -19,7 +19,7 @@ WORKDIR /usr/src/atlas
 RUN cmake -G Ninja -B build/docker-release -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   && cmake --build build/docker-release
 
-FROM docker.io/ubuntu:resolute-20260421
+FROM docker.io/ubuntu:resolute-20261123
 RUN apt-get update -q && apt-get install -yq \
   libboost-iostreams1.90.0 \
   libboost-json1.90.0 \
