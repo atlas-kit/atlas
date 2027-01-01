@@ -6,6 +6,7 @@ set(tests_SRC
     ${CMAKE_CURRENT_LIST_DIR}/test_matrixarea.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_rsa.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_sha1.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/test_tile.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_xtea.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_scope_exit.cpp
     )
@@ -17,3 +18,5 @@ foreach(test_src ${tests_SRC})
 
     add_test(NAME ${test_name} COMMAND ${test_name})
 endforeach()
+
+target_compile_definitions(test_tile PRIVATE TFS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

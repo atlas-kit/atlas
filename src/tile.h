@@ -18,7 +18,10 @@ class TrashHolder;
 using CreatureVector = std::vector<std::shared_ptr<Creature>>;
 using ItemVector = std::vector<std::shared_ptr<Item>>;
 
+// Limit for regular additions, checked by Tile::queryAdd
 constexpr size_t TILE_MAX_ITEMS = 1000;
+// Limit for additions with FLAG_NOLIMIT and for loading saved tiles
+constexpr size_t TILE_HARD_MAX_ITEMS = 0xFFFF;
 
 enum tileflags_t : uint32_t
 {
