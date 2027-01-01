@@ -1039,7 +1039,8 @@ void Player::onCreatureAppear(const std::shared_ptr<Creature>& creature, bool is
 		}
 
 		for (int32_t slot = CONST_SLOT_FIRST; slot <= CONST_SLOT_LAST; ++slot) {
-			if (const auto& item = inventory[slot]) {
+			// copy the pointer: scripts may remove or replace the item in this slot
+			if (const auto item = inventory[slot]) {
 				item->startDecaying();
 				g_moveEvents->onPlayerEquip(asPlayer(), item, static_cast<slots_t>(slot), false);
 				tfs::events::player::onInventoryUpdate(asPlayer(), item, static_cast<slots_t>(slot), true);
@@ -1159,7 +1160,8 @@ void Player::onRemoveCreature(const std::shared_ptr<Creature>& creature, bool is
 		IOLoginData::updateOnlineStatus(guid, false);
 
 		for (int32_t slot = CONST_SLOT_FIRST; slot <= CONST_SLOT_LAST; ++slot) {
-			if (const auto& item = inventory[slot]) {
+			// copy the pointer: scripts may remove or replace the item in this slot
+			if (const auto item = inventory[slot]) {
 				g_moveEvents->onPlayerDeEquip(asPlayer(), item, static_cast<slots_t>(slot));
 				tfs::events::player::onInventoryUpdate(asPlayer(), item, static_cast<slots_t>(slot), false);
 			}
