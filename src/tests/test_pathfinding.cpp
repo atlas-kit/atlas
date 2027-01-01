@@ -16,25 +16,30 @@ namespace {
 
 constexpr uint8_t FLOOR = 7;
 
+template <typename Predicate>
+uint16_t findItemId(Predicate predicate)
+{
+	for (size_t id = 1; id < Item::items.size(); ++id) {
+		if (const ItemType& itemType = Item::items[id]; itemType.id != 0 && predicate(itemType)) {
+			return itemType.id;
+		}
+	}
+	throw std::runtime_error("no matching item in items.otb");
+}
+
 struct ItemsFixture
 {
 	ItemsFixture()
 	{
 		BOOST_REQUIRE(Item::items.loadFromOtb(ITEMS_OTB_PATH));
 
-		for (size_t id = 1; id < Item::items.size(); ++id) {
-			const ItemType& itemType = Item::items[id];
-			if (itemType.isGroundTile() && !itemType.blockSolid && !itemType.blockPathFind &&
-			    !itemType.blockProjectile) {
-				groundId = groundId ? groundId : itemType.id;
-			} else if (itemType.group == ITEM_GROUP_NONE && itemType.blockSolid && itemType.blockProjectile &&
-			           !itemType.moveable) {
-				wallId = wallId ? wallId : itemType.id;
-			}
-		}
+		groundId = findItemId([](const ItemType& it) {
+			return it.isGroundTile() && !it.blockSolid && !it.blockPathFind && !it.blockProjectile;
+		});
 
-		BOOST_REQUIRE(groundId != 0);
-		BOOST_REQUIRE(wallId != 0);
+		wallId = findItemId([](const ItemType& it) {
+			return it.group == ITEM_GROUP_NONE && it.blockSolid && it.blockProjectile && !it.moveable;
+		});
 	}
 
 	static inline uint16_t groundId = 0;
