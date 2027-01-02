@@ -94,6 +94,7 @@ private:
 
 	NetworkMessage msg;
 
+	boost::asio::strand<boost::asio::io_context::executor_type> strand;
 	boost::asio::steady_timer readTimer;
 	boost::asio::steady_timer writeTimer;
 

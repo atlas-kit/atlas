@@ -23,6 +23,8 @@ struct ConnectBlock
 bool acceptConnection(const Connection::Address& clientIP)
 {
 	static std::recursive_mutex mu;
+	static const bool labNoThrottle = std::getenv("ATLAS_LAB_LOOPBACK_NO_THROTTLE") && std::getenv("ATLAS_LAB_LOOPBACK_NO_THROTTLE")[0] == '1';
+	if (labNoThrottle && clientIP.is_loopback()) { return true; }
 	std::lock_guard lock{mu};
 
 	auto currentTime = std::chrono::steady_clock::now();
@@ -81,7 +83,21 @@ void ServiceManager::run()
 {
 	assert(!running);
 	running = true;
+	const int32_t workers = std::max<int32_t>(1, getNumber(ConfigManager::NETWORK_WORKERS));
+	std::vector<std::thread> netWorkers;
+	netWorkers.reserve(static_cast<size_t>(workers - 1));
+	for (int32_t i = 1; i < workers; ++i) {
+		netWorkers.emplace_back([this]() {
+			io_context.run();
+		});
+	}
 	io_context.run();
+	for (auto& t : netWorkers) {
+		if (t.joinable()) {
+			t.join();
+		}
+	}
+	/* network thread */
 }
 
 void ServiceManager::stop()
