@@ -107,6 +107,7 @@ enum integer_config_t
 	MAX_MARKET_OFFERS_AT_A_TIME_PER_PLAYER,
 	EXP_FROM_PLAYERS_LEVEL_RANGE,
 	MAX_PACKETS_PER_SECOND,
+	RELOGIN_COOLDOWN_MS,
 	SERVER_SAVE_NOTIFY_DURATION,
 	YELL_MINIMUM_LEVEL,
 	MINIMUM_LEVEL_TO_SEND_PRIVATE,
@@ -129,6 +130,7 @@ const std::string& getString(string_config_t what);
 int32_t getNumber(integer_config_t what);
 bool getBoolean(boolean_config_t what);
 float getExperienceStage(uint32_t level);
+int32_t getOpcodeCooldown(uint8_t opcode);
 
 bool setString(string_config_t what, std::string_view value);
 bool setNumber(integer_config_t what, int32_t value);

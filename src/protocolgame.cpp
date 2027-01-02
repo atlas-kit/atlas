@@ -152,9 +152,37 @@ void ProtocolGame::release()
 	Protocol::release();
 }
 
+namespace {
+
+// Monotonic clock helper (immune to wall-clock / NTP adjustments) for rate-limiting windows.
+int64_t nowSteadyMs()
+{
+	return std::chrono::duration_cast<std::chrono::milliseconds>(
+	           std::chrono::steady_clock::now().time_since_epoch())
+	    .count();
+}
+
+// Accessed exclusively on the Dispatcher thread (login and logout both execute on Dispatcher).
+std::unordered_map<uint32_t, int64_t> g_reloginCooldownUntil;
+
+} // namespace
+
 void ProtocolGame::login(uint32_t characterId, uint32_t accountId, OperatingSystem_t operatingSystem)
 {
 	// dispatcher thread
+	// Enforce configurable per-character relogin cooldown (reloginCooldownMs) to mitigate rapid
+	// login/logout flood attacks without interfering with normal play.
+	if (const int64_t cooldownMs = getNumber(ConfigManager::RELOGIN_COOLDOWN_MS); cooldownMs > 0) {
+		const int64_t now = nowSteadyMs();
+		if (auto it = g_reloginCooldownUntil.find(characterId); it != g_reloginCooldownUntil.end()) {
+			if (now < it->second) {
+				disconnectClient("Please wait a moment before logging in again.");
+				return;
+			}
+			g_reloginCooldownUntil.erase(it);
+		}
+	}
+
 	// Enable extended opcode feature for otclient (moved from onRecvFirstMessage)
 	if (operatingSystem >= CLIENTOS_OTCLIENT_LINUX) {
 		isOTC = true;
@@ -343,6 +371,14 @@ void ProtocolGame::logout(bool displayEffect)
 		if (displayEffect && !player->isDead() && !player->isInGhostMode()) {
 			g_game.addMagicEffect(player->getPosition(), CONST_ME_POFF);
 		}
+	}
+
+	if (const int64_t cooldownMs = getNumber(ConfigManager::RELOGIN_COOLDOWN_MS); cooldownMs > 0) {
+		const int64_t now = nowSteadyMs();
+		if (g_reloginCooldownUntil.size() > 10000) {
+			std::erase_if(g_reloginCooldownUntil, [now](const auto& kv) { return kv.second <= now; });
+		}
+		g_reloginCooldownUntil[player->getGUID()] = now + cooldownMs;
 	}
 
 	sendSessionEnd(SESSION_END_LOGOUT);
@@ -553,6 +589,22 @@ void ProtocolGame::parsePacket(NetworkMessage& msg)
 
 		if (recvbyte != 0x14) {
 			return;
+		}
+	}
+
+	// Per-connection rate limit for opcodes configured in config.lua `heavyOpcodeCooldowns`.
+	// Drops duplicate bursts cleanly before invoking SQL/Lua handlers without disconnecting the client.
+	if (const int32_t cooldownMs = ConfigManager::getOpcodeCooldown(recvbyte); cooldownMs > 0) {
+		const int64_t now = nowSteadyMs();
+		auto it = std::find_if(opcodeCooldownUntil.begin(), opcodeCooldownUntil.end(),
+		                       [recvbyte](const auto& entry) { return entry.first == recvbyte; });
+		if (it != opcodeCooldownUntil.end()) {
+			if (now < it->second) {
+				return;
+			}
+			it->second = now + cooldownMs;
+		} else {
+			opcodeCooldownUntil.emplace_back(recvbyte, now + cooldownMs);
 		}
 	}
 
@@ -1527,6 +1579,17 @@ void ProtocolGame::sendCreatureOutfit(const std::shared_ptr<const Creature>& cre
 	writeToOutputBuffer(msg);
 }
 
+void ProtocolGame::buildCreatureLightMessage(NetworkMessage& msg, const std::shared_ptr<const Creature>& creature,
+                                             bool fullLight /* = false*/)
+{
+	msg.addByte(0x8D);
+	msg.add<uint32_t>(creature->getID());
+
+	auto&& [level, color] = creature->getCreatureLight();
+	msg.addByte((fullLight ? 0xFF : level));
+	msg.addByte(color);
+}
+
 void ProtocolGame::sendCreatureLight(const std::shared_ptr<const Creature>& creature)
 {
 	if (!canSee(creature)) {
@@ -1534,12 +1597,7 @@ void ProtocolGame::sendCreatureLight(const std::shared_ptr<const Creature>& crea
 	}
 
 	NetworkMessage msg;
-	msg.addByte(0x8D);
-	msg.add<uint32_t>(creature->getID());
-
-	auto&& [level, color] = creature->getCreatureLight();
-	msg.addByte((player->isAccessPlayer() ? 0xFF : level));
-	msg.addByte(color);
+	buildCreatureLightMessage(msg, creature, player->isAccessPlayer());
 	writeToOutputBuffer(msg);
 }
 
@@ -2362,10 +2420,10 @@ void ProtocolGame::sendCreatureTurn(const std::shared_ptr<const Creature>& creat
 	writeToOutputBuffer(msg);
 }
 
-void ProtocolGame::sendCreatureSay(const std::shared_ptr<const Creature>& creature, SpeakClasses type,
-                                   const std::string& text, const Position* pos /* = nullptr*/)
+void ProtocolGame::buildCreatureSayMessage(NetworkMessage& msg, const std::shared_ptr<const Creature>& creature,
+                                           SpeakClasses type, const std::string& text,
+                                           const Position* pos /* = nullptr*/)
 {
-	NetworkMessage msg;
 	msg.addByte(0xAA);
 
 	static uint32_t statementId = 0;
@@ -2389,6 +2447,13 @@ void ProtocolGame::sendCreatureSay(const std::shared_ptr<const Creature>& creatu
 	}
 
 	msg.addString(text);
+}
+
+void ProtocolGame::sendCreatureSay(const std::shared_ptr<const Creature>& creature, SpeakClasses type,
+                                   const std::string& text, const Position* pos /* = nullptr*/)
+{
+	NetworkMessage msg;
+	buildCreatureSayMessage(msg, creature, type, text, pos);
 	writeToOutputBuffer(msg);
 }
 
@@ -2474,9 +2539,9 @@ void ProtocolGame::sendSkills()
 	writeToOutputBuffer(msg);
 }
 
-void ProtocolGame::sendDistanceShoot(const Position& from, const Position& to, uint16_t type, SourceEffect_t source)
+void ProtocolGame::buildDistanceShootMessage(NetworkMessage& msg, const Position& from, const Position& to,
+                                             uint16_t type, SourceEffect_t source)
 {
-	NetworkMessage msg;
 	msg.addByte(0x83);
 	msg.addPosition(from);
 	msg.addByte(MAGIC_EFFECTS_CREATE_DISTANCEEFFECT);
@@ -2485,7 +2550,24 @@ void ProtocolGame::sendDistanceShoot(const Position& from, const Position& to, u
 	msg.addByte(static_cast<uint8_t>(static_cast<int8_t>(static_cast<int32_t>(to.y) - static_cast<int32_t>(from.y))));
 	msg.addByte(static_cast<uint8_t>(source));
 	msg.addByte(MAGIC_EFFECTS_END_LOOP);
+}
+
+void ProtocolGame::sendDistanceShoot(const Position& from, const Position& to, uint16_t type, SourceEffect_t source)
+{
+	NetworkMessage msg;
+	buildDistanceShootMessage(msg, from, to, type, source);
 	writeToOutputBuffer(msg);
+}
+
+void ProtocolGame::buildMagicEffectMessage(NetworkMessage& msg, const Position& pos, uint16_t type,
+                                           SourceEffect_t source)
+{
+	msg.addByte(0x83);
+	msg.addPosition(pos);
+	msg.addByte(MAGIC_EFFECTS_CREATE_EFFECT);
+	msg.add<uint16_t>(type);
+	msg.addByte(static_cast<uint8_t>(source));
+	msg.addByte(MAGIC_EFFECTS_END_LOOP);
 }
 
 void ProtocolGame::sendMagicEffect(const Position& pos, uint16_t type, SourceEffect_t source)
@@ -2495,18 +2577,12 @@ void ProtocolGame::sendMagicEffect(const Position& pos, uint16_t type, SourceEff
 	}
 
 	NetworkMessage msg;
-	msg.addByte(0x83);
-	msg.addPosition(pos);
-	msg.addByte(MAGIC_EFFECTS_CREATE_EFFECT);
-	msg.add<uint16_t>(type);
-	msg.addByte(static_cast<uint8_t>(source));
-	msg.addByte(MAGIC_EFFECTS_END_LOOP);
+	buildMagicEffectMessage(msg, pos, type, source);
 	writeToOutputBuffer(msg);
 }
 
-void ProtocolGame::sendCreatureHealth(const std::shared_ptr<const Creature>& creature)
+void ProtocolGame::buildCreatureHealthMessage(NetworkMessage& msg, const std::shared_ptr<const Creature>& creature)
 {
-	NetworkMessage msg;
 	msg.addByte(0x8C);
 	msg.add<uint32_t>(creature->getID());
 
@@ -2516,6 +2592,12 @@ void ProtocolGame::sendCreatureHealth(const std::shared_ptr<const Creature>& cre
 		msg.addByte(std::ceil(
 		    (static_cast<double>(creature->getHealth()) / std::max<int32_t>(creature->getMaxHealth(), 1)) * 100));
 	}
+}
+
+void ProtocolGame::sendCreatureHealth(const std::shared_ptr<const Creature>& creature)
+{
+	NetworkMessage msg;
+	buildCreatureHealthMessage(msg, creature);
 	writeToOutputBuffer(msg);
 }
 
