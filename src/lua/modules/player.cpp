@@ -996,8 +996,14 @@ int luaPlayerSetGuildNick(lua_State* L)
 int luaPlayerGetGroup(lua_State* L)
 {
 	// player:getGroup()
-	if (const auto& player = tfs::lua::getSharedPtr<Player>(L, 1)) {
-		tfs::lua::pushUserdata(L, player->getGroup());
+	const auto& player = tfs::lua::getSharedPtr<Player>(L, 1);
+	if (!player) {
+		lua_pushnil(L);
+		return 1;
+	}
+
+	if (Group* group = player->getGroup()) {
+		tfs::lua::pushUserdata(L, group);
 		tfs::lua::setMetatable(L, -1, "Group");
 	} else {
 		lua_pushnil(L);
