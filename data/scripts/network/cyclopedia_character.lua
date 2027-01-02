@@ -147,10 +147,15 @@ local function sendGeneralStats(self, msg)
 	return true
 end
 
+local cachedSecretAchievementsCount = nil
+
 local function sendAchievements(self, msg)
+	if not cachedSecretAchievementsCount then
+		cachedSecretAchievementsCount = #getSecretAchievements()
+	end
 	local achievementIds = self:getAchievements()
 	msg:addU16(self:getAchievementPoints())
-	msg:addU16(#getSecretAchievements())
+	msg:addU16(cachedSecretAchievementsCount)
 	msg:addU16(#achievementIds)
 
 	for _, id in pairs(achievementIds) do
