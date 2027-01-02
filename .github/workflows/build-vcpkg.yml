@@ -106,6 +106,8 @@ jobs:
       VCPKG_INSTALLED_DIR: ${{ github.workspace }}/vcpkg_installed/x64-windows-static-release
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg_cache
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg_cache,readwrite
+      CCACHE_DEBUG: "true"
+      CCACHE_DEBUGDIR: D:/ccdbg
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
@@ -142,6 +144,16 @@ jobs:
           # ccache can only cache MSVC objects that embed their debug info (/Z7) and use no precompiled header.
           configurePresetAdditionalArgs: "['-DCMAKE_CXX_COMPILER_LAUNCHER=ccache', '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW', '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded', '-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON']"
           buildPreset: windows-release
+
+      - name: Temporary ccache diagnostics
+        if: always()
+        shell: bash
+        run: |
+          cd /d/ccdbg
+          f=$(find . -name '*.ccache-log' | grep events | head -1)
+          cut -c1-400 "$f" | grep -v "Hashing include\|Hashing header" | head -150
+          t=$(find . -name '*.ccache-input-text' | grep events | head -1)
+          wc "$t"; cut -c1-300 "$t" | head -250
 
       - name: Upload build logs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
