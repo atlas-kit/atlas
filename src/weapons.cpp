@@ -122,7 +122,32 @@ static int32_t getMaxWeaponDamage(uint32_t level, int32_t attackSkill, int32_t a
 	    std::round((level / 5) + (((((attackSkill / 4.) + 1) * (attackValue / 3.)) * 1.03) / attackFactor)));
 }
 
+std::pair<int32_t, int32_t> splitDamageByAttack(int32_t damage, int32_t physicalAttack, int32_t elementAttack)
+{
+	if (elementAttack <= 0) {
+		return {damage, 0};
+	}
+
+	int64_t totalAttack = static_cast<int64_t>(std::max<int32_t>(0, physicalAttack)) + elementAttack;
+	auto elementDamage = static_cast<int32_t>(static_cast<int64_t>(damage) * elementAttack / totalAttack);
+	return {damage - elementDamage, elementDamage};
+}
+
 void Weapon::configureWeapon(const ItemType& it) { id = it.id; }
+
+void Weapon::rollDamage(CombatDamage& damage, const std::shared_ptr<const Player>& player,
+                        const std::shared_ptr<const Item>& item, int32_t minDamage, int32_t maxDamage) const
+{
+	damage.secondary.type = getElementType();
+
+	int32_t physicalAttack = getPhysicalAttack(player, item);
+	int32_t elementAttack = damage.secondary.type != COMBAT_NONE ? getElementAttack() : 0;
+	auto [minPhysical, minElement] = splitDamageByAttack(minDamage, physicalAttack, elementAttack);
+	auto [maxPhysical, maxElement] = splitDamageByAttack(maxDamage, physicalAttack, elementAttack);
+
+	damage.primary.value = normal_random(minPhysical, maxPhysical);
+	damage.secondary.value = normal_random(minElement, maxElement);
+}
 
 int32_t Weapon::playerWeaponCheck(const std::shared_ptr<const Player>& player,
                                   const std::shared_ptr<const Creature>& target, uint8_t shootRange) const
@@ -279,9 +304,11 @@ void Weapon::internalUseWeapon(const std::shared_ptr<Player>& player, const std:
 			damage.origin = ORIGIN_MELEE;
 		}
 		damage.primary.type = params.combatType;
-		damage.primary.value = (getWeaponDamage(player, target, item) * damageModifier) / 100;
-		damage.secondary.type = getElementType();
-		damage.secondary.value = getElementDamage(player, target, item);
+
+		auto [minDamage, maxDamage] = getDamageRange(player, target, item);
+		rollDamage(damage, player, item, minDamage, maxDamage);
+		damage.primary.value = (damage.primary.value * damageModifier) / 100;
+		damage.secondary.value = (damage.secondary.value * damageModifier) / 100;
 		Combat::doTargetCombat(player, target, damage, params);
 	}
 
@@ -496,38 +523,24 @@ bool WeaponMelee::getSkillType(const std::shared_ptr<const Player>& player, cons
 	return false;
 }
 
-int32_t WeaponMelee::getElementDamage(const std::shared_ptr<const Player>& player,
-                                      const std::shared_ptr<const Creature>&,
-                                      const std::shared_ptr<const Item>& item) const
+int32_t WeaponMelee::getPhysicalAttack(const std::shared_ptr<const Player>&,
+                                       const std::shared_ptr<const Item>& item) const
 {
-	if (elementType == COMBAT_NONE) {
-		return 0;
-	}
-
-	int32_t attackSkill = player->getWeaponSkill(item);
-	int32_t attackValue = elementDamage;
-	float attackFactor = player->getAttackFactor();
-
-	int32_t maxValue = getMaxWeaponDamage(player->getLevel(), attackSkill, attackValue, attackFactor);
-	return -normal_random(0, static_cast<int32_t>(maxValue * player->getVocation()->meleeDamageMultiplier));
+	return std::max<int32_t>(0, item->getAttack());
 }
 
-int32_t WeaponMelee::getWeaponDamage(const std::shared_ptr<const Player>& player,
-                                     const std::shared_ptr<const Creature>&, const std::shared_ptr<const Item>& item,
-                                     bool maxDamage /*= false*/) const
+std::pair<int32_t, int32_t> WeaponMelee::getDamageRange(const std::shared_ptr<const Player>& player,
+                                                        const std::shared_ptr<const Creature>&,
+                                                        const std::shared_ptr<const Item>& item) const
 {
 	int32_t attackSkill = player->getWeaponSkill(item);
-	int32_t attackValue = std::max<int32_t>(0, item->getAttack());
+	int32_t attackValue = getPhysicalAttack(player, item) + getElementAttack();
 	float attackFactor = player->getAttackFactor();
 
 	int32_t maxValue =
 	    static_cast<int32_t>(getMaxWeaponDamage(player->getLevel(), attackSkill, attackValue, attackFactor) *
 	                         player->getVocation()->meleeDamageMultiplier);
-	if (maxDamage) {
-		return -maxValue;
-	}
-
-	return -normal_random(0, maxValue);
+	return {0, -maxValue};
 }
 
 WeaponDistance::WeaponDistance(LuaScriptInterface* luaInterface) : Weapon(luaInterface)
@@ -709,70 +722,39 @@ bool WeaponDistance::useWeapon(const std::shared_ptr<Player>& player, const std:
 	return true;
 }
 
-int32_t WeaponDistance::getElementDamage(const std::shared_ptr<const Player>& player,
-                                         const std::shared_ptr<const Creature>& target,
-                                         const std::shared_ptr<const Item>& item) const
-{
-	if (elementType == COMBAT_NONE) {
-		return 0;
-	}
-
-	int32_t attackValue = elementDamage;
-	if (item->getWeaponType() == WEAPON_AMMO) {
-		if (const auto& weapon = player->getWeapon(true)) {
-			attackValue += weapon->getAttack();
-		}
-	}
-
-	int32_t attackSkill = player->getSkillLevel(SKILL_DISTANCE);
-	float attackFactor = player->getAttackFactor();
-
-	int32_t minValue = 0;
-	int32_t maxValue = getMaxWeaponDamage(player->getLevel(), attackSkill, attackValue, attackFactor);
-	if (target) {
-		if (target->asPlayer()) {
-			minValue = static_cast<int32_t>(std::ceil(player->getLevel() * 0.1));
-		} else {
-			minValue = static_cast<int32_t>(std::ceil(player->getLevel() * 0.2));
-		}
-	}
-
-	return -normal_random(minValue, static_cast<int32_t>(maxValue * player->getVocation()->distDamageMultiplier));
-}
-
-int32_t WeaponDistance::getWeaponDamage(const std::shared_ptr<const Player>& player,
-                                        const std::shared_ptr<const Creature>& target,
-                                        const std::shared_ptr<const Item>& item, bool maxDamage /*= false*/) const
+int32_t WeaponDistance::getPhysicalAttack(const std::shared_ptr<const Player>& player,
+                                          const std::shared_ptr<const Item>& item) const
 {
 	int32_t attackValue = item->getAttack();
-
 	if (item->getWeaponType() == WEAPON_AMMO) {
 		if (const auto& weapon = player->getWeapon(true)) {
 			attackValue += weapon->getAttack();
 		}
 	}
+	return std::max<int32_t>(0, attackValue);
+}
 
+std::pair<int32_t, int32_t> WeaponDistance::getDamageRange(const std::shared_ptr<const Player>& player,
+                                                           const std::shared_ptr<const Creature>& target,
+                                                           const std::shared_ptr<const Item>& item) const
+{
 	int32_t attackSkill = player->getSkillLevel(SKILL_DISTANCE);
+	int32_t attackValue = getPhysicalAttack(player, item) + getElementAttack();
 	float attackFactor = player->getAttackFactor();
 
 	int32_t maxValue =
 	    static_cast<int32_t>(getMaxWeaponDamage(player->getLevel(), attackSkill, attackValue, attackFactor) *
 	                         player->getVocation()->distDamageMultiplier);
-	if (maxDamage) {
-		return -maxValue;
-	}
 
-	int32_t minValue;
+	int32_t minValue = 0;
 	if (target) {
 		if (target->asPlayer()) {
 			minValue = static_cast<int32_t>(std::ceil(player->getLevel() * 0.1));
 		} else {
 			minValue = static_cast<int32_t>(std::ceil(player->getLevel() * 0.2));
 		}
-	} else {
-		minValue = 0;
 	}
-	return -normal_random(minValue, maxValue);
+	return {-minValue, -maxValue};
 }
 
 bool WeaponDistance::getSkillType(const std::shared_ptr<const Player>& player, const std::shared_ptr<const Item>&,
@@ -850,11 +832,9 @@ void WeaponWand::configureWeapon(const ItemType& it)
 	Weapon::configureWeapon(it);
 }
 
-int32_t WeaponWand::getWeaponDamage(const std::shared_ptr<const Player>&, const std::shared_ptr<const Creature>&,
-                                    const std::shared_ptr<const Item>&, bool maxDamage /*= false*/) const
+std::pair<int32_t, int32_t> WeaponWand::getDamageRange(const std::shared_ptr<const Player>&,
+                                                       const std::shared_ptr<const Creature>&,
+                                                       const std::shared_ptr<const Item>&) const
 {
-	if (maxDamage) {
-		return -maxChange;
-	}
-	return -normal_random(minChange, maxChange);
+	return {-minChange, -maxChange};
 }

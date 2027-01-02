@@ -39,6 +39,9 @@ private:
 	LuaScriptInterface scriptInterface{"Weapon Interface"};
 };
 
+// splits damage in proportion to the attack values, returns the physical and the element part
+std::pair<int32_t, int32_t> splitDamageByAttack(int32_t damage, int32_t physicalAttack, int32_t elementAttack);
+
 class Weapon : public Event
 {
 public:
@@ -56,12 +59,14 @@ public:
 	virtual bool useWeapon(const std::shared_ptr<Player>& player, const std::shared_ptr<Item>& item,
 	                       const std::shared_ptr<Creature>& target) const;
 
-	virtual int32_t getWeaponDamage(const std::shared_ptr<const Player>& player,
-	                                const std::shared_ptr<const Creature>& target,
-	                                const std::shared_ptr<const Item>& item, bool maxDamage = false) const = 0;
-	virtual int32_t getElementDamage(const std::shared_ptr<const Player>& player,
-	                                 const std::shared_ptr<const Creature>& target,
-	                                 const std::shared_ptr<const Item>& item) const = 0;
+	// minimum and maximum damage of a hit, physical and element damage together
+	virtual std::pair<int32_t, int32_t> getDamageRange(const std::shared_ptr<const Player>& player,
+	                                                   const std::shared_ptr<const Creature>& target,
+	                                                   const std::shared_ptr<const Item>& item) const = 0;
+	// attack used by getDamageRange that is not element damage
+	virtual int32_t getPhysicalAttack(const std::shared_ptr<const Player>& player,
+	                                  const std::shared_ptr<const Item>& item) const = 0;
+	virtual int32_t getElementAttack() const = 0;
 	virtual CombatType_t getElementType() const = 0;
 
 	uint16_t getID() const { return id; }
@@ -119,6 +124,10 @@ public:
 	WeaponType_t weaponType;
 	std::unordered_set<uint16_t> vocationWeaponSet;
 
+	// rolls a hit between minDamage and maxDamage, shared between physical and element damage by their attack values
+	void rollDamage(CombatDamage& damage, const std::shared_ptr<const Player>& player,
+	                const std::shared_ptr<const Item>& item, int32_t minDamage, int32_t maxDamage) const;
+
 protected:
 	void internalUseWeapon(const std::shared_ptr<Player>& player, const std::shared_ptr<Item>& item,
 	                       const std::shared_ptr<Creature>& target, int32_t damageModifier) const;
@@ -172,10 +181,12 @@ public:
 	bool useWeapon(const std::shared_ptr<Player>& player, const std::shared_ptr<Item>& item,
 	               const std::shared_ptr<Creature>& target) const override;
 
-	int32_t getWeaponDamage(const std::shared_ptr<const Player>& player, const std::shared_ptr<const Creature>& target,
-	                        const std::shared_ptr<const Item>& item, bool maxDamage = false) const override;
-	int32_t getElementDamage(const std::shared_ptr<const Player>& player, const std::shared_ptr<const Creature>& target,
-	                         const std::shared_ptr<const Item>& item) const override;
+	std::pair<int32_t, int32_t> getDamageRange(const std::shared_ptr<const Player>& player,
+	                                           const std::shared_ptr<const Creature>& target,
+	                                           const std::shared_ptr<const Item>& item) const override;
+	int32_t getPhysicalAttack(const std::shared_ptr<const Player>& player,
+	                          const std::shared_ptr<const Item>& item) const override;
+	int32_t getElementAttack() const override { return elementDamage; }
 	CombatType_t getElementType() const override { return elementType; }
 
 private:
@@ -197,10 +208,12 @@ public:
 	bool useWeapon(const std::shared_ptr<Player>& player, const std::shared_ptr<Item>& item,
 	               const std::shared_ptr<Creature>& target) const override;
 
-	int32_t getWeaponDamage(const std::shared_ptr<const Player>& player, const std::shared_ptr<const Creature>& target,
-	                        const std::shared_ptr<const Item>& item, bool maxDamage = false) const override;
-	int32_t getElementDamage(const std::shared_ptr<const Player>& player, const std::shared_ptr<const Creature>& target,
-	                         const std::shared_ptr<const Item>& item) const override;
+	std::pair<int32_t, int32_t> getDamageRange(const std::shared_ptr<const Player>& player,
+	                                           const std::shared_ptr<const Creature>& target,
+	                                           const std::shared_ptr<const Item>& item) const override;
+	int32_t getPhysicalAttack(const std::shared_ptr<const Player>& player,
+	                          const std::shared_ptr<const Item>& item) const override;
+	int32_t getElementAttack() const override { return elementDamage; }
 	CombatType_t getElementType() const override { return elementType; }
 
 private:
@@ -219,13 +232,15 @@ public:
 	bool configureEvent(const pugi::xml_node& node) override;
 	void configureWeapon(const ItemType& it) override;
 
-	int32_t getWeaponDamage(const std::shared_ptr<const Player>& player, const std::shared_ptr<const Creature>& target,
-	                        const std::shared_ptr<const Item>& item, bool maxDamage = false) const override;
-	int32_t getElementDamage(const std::shared_ptr<const Player>&, const std::shared_ptr<const Creature>&,
-	                         const std::shared_ptr<const Item>&) const override
+	std::pair<int32_t, int32_t> getDamageRange(const std::shared_ptr<const Player>& player,
+	                                           const std::shared_ptr<const Creature>& target,
+	                                           const std::shared_ptr<const Item>& item) const override;
+	int32_t getPhysicalAttack(const std::shared_ptr<const Player>&,
+	                          const std::shared_ptr<const Item>& item) const override
 	{
-		return 0;
+		return item->getAttack();
 	}
+	int32_t getElementAttack() const override { return 0; }
 	CombatType_t getElementType() const override { return COMBAT_NONE; }
 
 	void setMinChange(int32_t change) { minChange = change; }

@@ -87,10 +87,8 @@ CombatDamage Combat::getCombatDamage(const std::shared_ptr<Creature>& creature,
 			} else if (formulaType == COMBAT_FORMULA_SKILL) {
 				const auto& tool = player->getWeapon();
 				if (const auto& weapon = g_weapons->getWeapon(tool)) {
-					damage.primary.value =
-					    normal_random(minb, std::fma(weapon->getWeaponDamage(player, target, tool, true), maxa, maxb));
-					damage.secondary.type = weapon->getElementType();
-					damage.secondary.value = weapon->getElementDamage(player, target, tool);
+					int32_t maxDamage = weapon->getDamageRange(player, target, tool).second;
+					weapon->rollDamage(damage, player, tool, minb, std::fma(maxDamage, maxa, maxb));
 				} else {
 					damage.primary.value = normal_random(minb, maxb);
 				}
@@ -1013,6 +1011,9 @@ void ValueCallback::getMinMaxValues(const std::shared_ptr<Player>& player, Comba
 	tfs::lua::pushSharedPtr(L, player);
 	tfs::lua::setMetatable(L, -1, "Player");
 
+	std::shared_ptr<Item> tool = nullptr;
+	std::shared_ptr<const Weapon> weapon = nullptr;
+
 	int parameters = 1;
 	switch (type) {
 		case COMBAT_FORMULA_LEVELMAGIC: {
@@ -1025,21 +1026,16 @@ void ValueCallback::getMinMaxValues(const std::shared_ptr<Player>& player, Comba
 
 		case COMBAT_FORMULA_SKILL: {
 			// onGetPlayerMinMaxValues(player, attackSkill, attackValue, attackFactor)
-			const auto& tool = player->getWeapon();
+			tool = player->getWeapon();
+			weapon = g_weapons->getWeapon(tool);
 			std::shared_ptr<Item> item = nullptr;
 
 			int32_t attackValue = 7;
-			if (const auto& weapon = g_weapons->getWeapon(tool)) {
-				attackValue = tool->getAttack();
+			if (weapon) {
+				attackValue = weapon->getPhysicalAttack(player, tool) + weapon->getElementAttack();
 				if (tool->getWeaponType() == WEAPON_AMMO) {
 					item = player->getWeapon(true);
-					if (item) {
-						attackValue += item->getAttack();
-					}
 				}
-
-				damage.secondary.type = weapon->getElementType();
-				damage.secondary.value = weapon->getElementDamage(player, nullptr, tool);
 			}
 
 			tfs::lua::pushNumber(L, player->getWeaponSkill(item ? item : tool));
@@ -1060,7 +1056,13 @@ void ValueCallback::getMinMaxValues(const std::shared_ptr<Player>& player, Comba
 	if (lua_pcall(L, parameters, 2, 0) != 0) {
 		tfs::lua::reportError(L, tfs::lua::popString(L));
 	} else {
-		damage.primary.value = normal_random(tfs::lua::getNumber<int32_t>(L, -2), tfs::lua::getNumber<int32_t>(L, -1));
+		auto minDamage = tfs::lua::getNumber<int32_t>(L, -2);
+		auto maxDamage = tfs::lua::getNumber<int32_t>(L, -1);
+		if (weapon) {
+			weapon->rollDamage(damage, player, tool, minDamage, maxDamage);
+		} else {
+			damage.primary.value = normal_random(minDamage, maxDamage);
+		}
 		lua_pop(L, 2);
 	}
 
