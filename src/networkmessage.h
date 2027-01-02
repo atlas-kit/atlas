@@ -118,7 +118,11 @@ public:
 
 	bool isEmpty() const { return info.length == 0; }
 
-	void setLength(MsgSize_t newLength) { info.length = newLength; }
+	void setLength(MsgSize_t newLength)
+	{
+		buffer.ensure(static_cast<size_t>(newLength) + 16);
+		info.length = newLength;
+	}
 
 	MsgSize_t getBufferPosition() const { return info.position; }
 
@@ -154,6 +158,22 @@ protected:
 		size_t cap = SMALL_CAP;
 
 		TieredMsgBuffer() noexcept {}
+		TieredMsgBuffer(TieredMsgBuffer&& o) noexcept :
+		    inlineBuf(o.inlineBuf), heapBuf(std::move(o.heapBuf)), cap(o.cap)
+		{
+			o.cap = SMALL_CAP;
+		}
+		TieredMsgBuffer& operator=(TieredMsgBuffer&& o) noexcept
+		{
+			if (this == &o) {
+				return *this;
+			}
+			inlineBuf = o.inlineBuf;
+			heapBuf = std::move(o.heapBuf);
+			cap = o.cap;
+			o.cap = SMALL_CAP;
+			return *this;
+		}
 		TieredMsgBuffer(const TieredMsgBuffer& o) : cap(o.cap)
 		{
 			if (o.heapBuf) {
