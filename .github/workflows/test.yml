@@ -12,9 +12,29 @@ on:
     branches:
       - dev
 
+    paths:
+      - .github/workflows/test.yml
+      - cmake/**
+      - src/**
+      - CMakeLists.txt
+      - CMakePresets.json
+      - data/items/items.otb
+      - schema.sql
+      - vcpkg.json
+
   pull_request:
     branches:
       - dev
+
+    paths:
+      - .github/workflows/test.yml
+      - cmake/**
+      - src/**
+      - CMakeLists.txt
+      - CMakePresets.json
+      - data/items/items.otb
+      - schema.sql
+      - vcpkg.json
 
 jobs:
   test:
@@ -26,11 +46,11 @@ jobs:
         include:
           # Default backend: the libmariadb/libmysql C client (src/database.cpp).
           - backend: c-client
-            cmake_args: "['-DOPTIONS_ENABLE_CCACHE=ON', '-DOPTIONS_ENABLE_SCCACHE=OFF']"
+            cmake_args: "['-DOPTIONS_ENABLE_CCACHE=ON', '-DOPTIONS_ENABLE_SCCACHE=OFF', '-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON', '-DCMAKE_LINKER_TYPE=MOLD']"
           # Boost.MySQL backend (src/database_boost.cpp). Runs the exact same test suite against
           # the same MariaDB service to prove behavioral parity between the two backends.
           - backend: boost-mysql
-            cmake_args: "['-DOPTIONS_ENABLE_CCACHE=ON', '-DOPTIONS_ENABLE_SCCACHE=OFF', '-DUSE_BOOST_MYSQL=ON']"
+            cmake_args: "['-DOPTIONS_ENABLE_CCACHE=ON', '-DOPTIONS_ENABLE_SCCACHE=OFF', '-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON', '-DCMAKE_LINKER_TYPE=MOLD', '-DUSE_BOOST_MYSQL=ON']"
 
     name: test (${{ matrix.backend }})
 
@@ -57,8 +77,10 @@ jobs:
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg_cache
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg_cache,readwrite
       CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 500M
+      CCACHE_MAXSIZE: 2G
       CCACHE_COMPRESS: "1"
+      # Hash the headers listed in the depfile instead of running the preprocessor on every cache miss.
+      CCACHE_DEPEND: "1"
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
@@ -90,15 +112,16 @@ jobs:
         run: |
           sudo apt-get install -y ccache
           ccache --zero-stats
+          echo "CCACHE_START=$(date +%s)" >> "$GITHUB_ENV"
         shell: bash
 
       - name: Run vcpkg
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11.6
 
-      - name: Setup database
+      - name: Setup database and linker
         run: |
           sudo apt update -qq
-          sudo apt install -yqq mariadb-client
+          sudo apt install -yqq mariadb-client mold
           mysql -h 0.0.0.0 -u atlas -patlas atlas < schema.sql
 
       - name: Build with CMake
@@ -113,7 +136,10 @@ jobs:
           testPreset: linux-debug-asan
 
       - name: CCache statistics
-        run: ccache --show-stats
+        run: |
+          ccache --show-stats
+          # Save only what this run used: CCACHE_MAXSIZE has to fit a full set of old and new objects.
+          ccache --evict-older-than "$(($(date +%s) - CCACHE_START))s"
         shell: bash
 
       - name: Save ccache cache
