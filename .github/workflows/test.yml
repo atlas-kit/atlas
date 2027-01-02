@@ -99,7 +99,9 @@ jobs:
         uses: hendrikmuhs/ccache-action@d62db5f07c26379fc4b4e0916f098a92573c3b03 # v1.2.23
         with:
           key: linux-debug-asan-${{ matrix.backend }}
+          # Only objects used by this run are saved, so leave room for a full set of old and new ones.
           evict-old-files: job
+          max-size: 2GB
           save: true
 
       - name: Run vcpkg
