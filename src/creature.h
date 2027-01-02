@@ -437,6 +437,12 @@ private:
 	Position position;
 	Position lastPosition;
 
+	// Negative-result cache for unreachable monster/NPC A* searches.
+	// Invalidated automatically as soon as either the creature or target changes tile.
+	mutable Position lastFailedPathFrom;
+	mutable Position lastFailedPathTo;
+	mutable std::chrono::steady_clock::time_point lastFailedPathUntil{};
+
 	Skulls_t skull = SKULL_NONE;
 	Direction direction = DIRECTION_SOUTH;
 };

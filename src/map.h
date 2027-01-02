@@ -71,8 +71,6 @@ public:
 	                                const std::shared_ptr<const Tile>& tile);
 
 private:
-	int gridSize() const { return (radius * 2 + 1) * (radius * 2 + 1); }
-
 	inline int index(uint16_t x, uint16_t y) const
 	{
 		int dx = static_cast<int>(x) - startX;
@@ -88,9 +86,10 @@ private:
 	uint16_t startX;
 	uint16_t startY;
 	int radius;
-
-	std::unique_ptr<AStarNode[]> nodes; // uninitialized where state is NONE
-	std::vector<NodeState> state;
+	uint32_t gen = 0;
+	AStarNode* nodes = nullptr;
+	uint32_t* visitGen = nullptr;
+	NodeState* state = nullptr;
 
 	struct NodeCompare
 	{
@@ -101,6 +100,7 @@ private:
 };
 
 using SpectatorCache = std::unordered_map<Position, SpectatorVec, PositionHash>;
+using SpectatorSectorMap = std::unordered_map<uint32_t, SpectatorCache>;
 
 static constexpr int32_t FLOOR_BITS = 3;
 static constexpr int32_t FLOOR_SIZE = (1 << FLOOR_BITS);
@@ -256,7 +256,9 @@ public:
 	                   int32_t maxRangeY = 0);
 
 	void clearSpectatorCache();
+	void clearSpectatorCache(const Position& pos);
 	void clearPlayersSpectatorCache();
+	void clearPlayersSpectatorCache(const Position& pos);
 
 	/**
 	 * Checks if you can throw an object to that position
@@ -307,8 +309,8 @@ public:
 	Towns towns;
 
 private:
-	SpectatorCache spectatorCache;
-	SpectatorCache playersSpectatorCache;
+	SpectatorSectorMap spectatorCacheBySector;
+	SpectatorSectorMap playersSpectatorCacheBySector;
 
 	QTreeNode root;
 

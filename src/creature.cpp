@@ -1432,6 +1432,24 @@ bool Creature::isInvisible() const
 
 bool Creature::getPathTo(const Position& targetPos, std::vector<Direction>& dirList, const FindPathParams& fpp) const
 {
+	// For non-player creatures (monsters/NPCs), avoid repeating full A* exhaustion every tick
+	// when a target is unreachable and neither the creature nor the target has moved.
+	if (!asPlayer()) {
+		const auto now = std::chrono::steady_clock::now();
+		if (now < lastFailedPathUntil && getPosition() == lastFailedPathFrom && targetPos == lastFailedPathTo) {
+			return false;
+		}
+		const bool ok =
+		    g_game.map.getPathMatching(asCreature(), targetPos, dirList, FrozenPathingConditionCall(targetPos), fpp);
+		if (!ok) {
+			if (const int32_t backoffMs = getNumber(ConfigManager::PATH_FAIL_BACKOFF_MS); backoffMs > 0) {
+				lastFailedPathFrom = getPosition();
+				lastFailedPathTo = targetPos;
+				lastFailedPathUntil = now + std::chrono::milliseconds(backoffMs);
+			}
+		}
+		return ok;
+	}
 	return g_game.map.getPathMatching(asCreature(), targetPos, dirList, FrozenPathingConditionCall(targetPos), fpp);
 }
 
