@@ -948,11 +948,13 @@ bool Map::getPathMatching(const std::shared_ptr<const Creature>& creature, const
 
 // AStarNodes (Item 5: thread_local scratch pool + generation counter = O(1) init, zero per-search heap alloc)
 namespace {
-struct AStarScratch {
+struct AStarScratch
+{
 	std::vector<AStarNode> nodes;
 	std::vector<uint32_t> visitGen;
 	std::vector<NodeState> state;
 	uint32_t gen = 0;
+	bool inUse = false;
 };
 thread_local AStarScratch g_astarScratch;
 } // namespace
@@ -963,20 +965,32 @@ AStarNodes::AStarNodes(uint16_t startX, uint16_t startY, int32_t maxDistance) :
     // Every step takes an iteration, so the search can't get any further than this
     radius(std::min<int>(maxDistance, MAX_ITERATIONS))
 {
-	const size_t gridSize = (radius * 2 + 1) * (radius * 2 + 1);
-	if (g_astarScratch.nodes.size() < gridSize) {
-		g_astarScratch.nodes.resize(gridSize);
-		g_astarScratch.visitGen.resize(gridSize, 0);
-		g_astarScratch.state.resize(gridSize, NONE);
+	const size_t gridSize = static_cast<size_t>(radius * 2 + 1) * static_cast<size_t>(radius * 2 + 1);
+	if (!g_astarScratch.inUse) {
+		g_astarScratch.inUse = true;
+		usingScratch = true;
+		if (g_astarScratch.nodes.size() < gridSize) {
+			g_astarScratch.nodes.resize(gridSize);
+			g_astarScratch.visitGen.resize(gridSize, 0);
+			g_astarScratch.state.resize(gridSize, NONE);
+		}
+		if (++g_astarScratch.gen == 0) {
+			std::fill(g_astarScratch.visitGen.begin(), g_astarScratch.visitGen.end(), 0);
+			g_astarScratch.gen = 1;
+		}
+		gen = g_astarScratch.gen;
+		nodes = g_astarScratch.nodes.data();
+		visitGen = g_astarScratch.visitGen.data();
+		state = g_astarScratch.state.data();
+	} else {
+		fallbackNodes.resize(gridSize);
+		fallbackVisitGen.assign(gridSize, 0);
+		fallbackState.assign(gridSize, NONE);
+		gen = 1;
+		nodes = fallbackNodes.data();
+		visitGen = fallbackVisitGen.data();
+		state = fallbackState.data();
 	}
-	if (++g_astarScratch.gen == 0) {
-		std::fill(g_astarScratch.visitGen.begin(), g_astarScratch.visitGen.end(), 0);
-		g_astarScratch.gen = 1;
-	}
-	gen = g_astarScratch.gen;
-	nodes = g_astarScratch.nodes.data();
-	visitGen = g_astarScratch.visitGen.data();
-	state = g_astarScratch.state.data();
 
 	int idx = index(startX, startY);
 	AStarNode& n = nodes[idx];
@@ -989,6 +1003,13 @@ AStarNodes::AStarNodes(uint16_t startX, uint16_t startY, int32_t maxDistance) :
 	visitGen[idx] = gen;
 	state[idx] = OPEN;
 	openSet.push(&n);
+}
+
+AStarNodes::~AStarNodes()
+{
+	if (usingScratch) {
+		g_astarScratch.inUse = false;
+	}
 }
 
 AStarNode* AStarNodes::createNode(AStarNode* parent, uint16_t x, uint16_t y, uint16_t g, uint16_t f)

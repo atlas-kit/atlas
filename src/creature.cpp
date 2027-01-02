@@ -1433,10 +1433,17 @@ bool Creature::isInvisible() const
 bool Creature::getPathTo(const Position& targetPos, std::vector<Direction>& dirList, const FindPathParams& fpp) const
 {
 	// For non-player creatures (monsters/NPCs), avoid repeating full A* exhaustion every tick
-	// when a target is unreachable and neither the creature nor the target has moved.
+	// when a target is unreachable and neither positions nor pathfinding parameters changed.
 	if (!asPlayer()) {
+		const auto sameParams = [](const FindPathParams& a, const FindPathParams& b) {
+			return a.fullPathSearch == b.fullPathSearch && a.clearSight == b.clearSight &&
+			       a.allowDiagonal == b.allowDiagonal && a.keepDistance == b.keepDistance &&
+			       a.maxSearchDist == b.maxSearchDist && a.minTargetDist == b.minTargetDist &&
+			       a.maxTargetDist == b.maxTargetDist;
+		};
 		const auto now = std::chrono::steady_clock::now();
-		if (now < lastFailedPathUntil && getPosition() == lastFailedPathFrom && targetPos == lastFailedPathTo) {
+		if (now < lastFailedPathUntil && getPosition() == lastFailedPathFrom && targetPos == lastFailedPathTo &&
+		    sameParams(fpp, lastFailedPathFpp)) {
 			return false;
 		}
 		const bool ok =
@@ -1445,6 +1452,7 @@ bool Creature::getPathTo(const Position& targetPos, std::vector<Direction>& dirL
 			if (const int32_t backoffMs = getNumber(ConfigManager::PATH_FAIL_BACKOFF_MS); backoffMs > 0) {
 				lastFailedPathFrom = getPosition();
 				lastFailedPathTo = targetPos;
+				lastFailedPathFpp = fpp;
 				lastFailedPathUntil = now + std::chrono::milliseconds(backoffMs);
 			}
 		}

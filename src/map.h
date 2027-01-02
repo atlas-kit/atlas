@@ -62,6 +62,10 @@ public:
 
 	// The grid covers up to maxDistance tiles from the start, on either axis
 	AStarNodes(uint16_t startX, uint16_t startY, int32_t maxDistance);
+	~AStarNodes();
+
+	AStarNodes(const AStarNodes&) = delete;
+	AStarNodes& operator=(const AStarNodes&) = delete;
 	AStarNode* createNode(AStarNode* parent, uint16_t x, uint16_t y, uint16_t g, uint16_t f);
 	AStarNode* getNodeByPosition(uint16_t x, uint16_t y);
 	AStarNode* getBestNode();
@@ -87,9 +91,14 @@ private:
 	uint16_t startY;
 	int radius;
 	uint32_t gen = 0;
+	bool usingScratch = false;
 	AStarNode* nodes = nullptr;
 	uint32_t* visitGen = nullptr;
 	NodeState* state = nullptr;
+	// Re-entrancy fallback buffers used only if another AStarNodes is active on the same thread.
+	std::vector<AStarNode> fallbackNodes;
+	std::vector<uint32_t> fallbackVisitGen;
+	std::vector<NodeState> fallbackState;
 
 	struct NodeCompare
 	{
