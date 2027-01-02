@@ -4695,17 +4695,18 @@ void Game::cleanup(std::chrono::steady_clock::time_point virtualNow)
 	if (maxItemsPerTick == 0 || toDecayItems.size() <= maxItemsPerTick) {
 		pending = std::exchange(toDecayItems, {});
 	} else {
-		const size_t splitIdx = toDecayItems.size() - maxItemsPerTick;
+		// Drain oldest items first (FIFO) so sustained decay bursts cannot starve earlier items.
+		const size_t deferred = toDecayItems.size() - maxItemsPerTick;
 		pending.reserve(maxItemsPerTick);
-		for (size_t i = splitIdx; i < toDecayItems.size(); ++i) {
+		for (size_t i = 0; i < maxItemsPerTick; ++i) {
 			pending.push_back(std::move(toDecayItems[i]));
 		}
-		toDecayItems.resize(splitIdx);
+		toDecayItems.erase(toDecayItems.begin(), toDecayItems.begin() + static_cast<std::ptrdiff_t>(maxItemsPerTick));
 
 		static auto lastWarn = std::chrono::steady_clock::time_point{};
 		if (virtualNow - lastWarn >= 10s) {
 			lastWarn = virtualNow;
-			std::cout << "[Warning - Game::cleanup] Deferred " << splitIdx
+			std::cout << "[Warning - Game::cleanup] Deferred " << deferred
 			          << " decaying items to subsequent ticks (cleanupMaxItemsPerTick=" << maxItemsPerTick << ")."
 			          << std::endl;
 		}
