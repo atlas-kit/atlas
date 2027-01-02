@@ -433,6 +433,38 @@ void Map::getSpectatorsInternal(SpectatorVec& spectators, const Position& center
 	}
 }
 
+namespace {
+
+inline uint32_t spectatorSectorKey(uint16_t x, uint16_t y)
+{
+	return (static_cast<uint32_t>(x >> 6) << 16) | static_cast<uint32_t>(y >> 6);
+}
+
+void clearSectorRange(SpectatorSectorMap& sectorMap, const Position& pos)
+{
+	if (sectorMap.empty()) {
+		return;
+	}
+	// Max multifloor viewport reach: Map::maxViewportX/Y + max floor Z-offset (MAP_MAX_LAYERS / 2)
+	constexpr int32_t radiusX = Map::maxViewportX + (MAP_MAX_LAYERS / 2);
+	constexpr int32_t radiusY = Map::maxViewportY + (MAP_MAX_LAYERS / 2);
+	const uint16_t minX = static_cast<uint16_t>(std::max<int32_t>(0, static_cast<int32_t>(pos.x) - radiusX));
+	const uint16_t maxX = static_cast<uint16_t>(std::min<int32_t>(0xFFFF, static_cast<int32_t>(pos.x) + radiusX));
+	const uint16_t minY = static_cast<uint16_t>(std::max<int32_t>(0, static_cast<int32_t>(pos.y) - radiusY));
+	const uint16_t maxY = static_cast<uint16_t>(std::min<int32_t>(0xFFFF, static_cast<int32_t>(pos.y) + radiusY));
+	const uint32_t sx0 = minX >> 6;
+	const uint32_t sx1 = maxX >> 6;
+	const uint32_t sy0 = minY >> 6;
+	const uint32_t sy1 = maxY >> 6;
+	for (uint32_t sx = sx0; sx <= sx1; ++sx) {
+		for (uint32_t sy = sy0; sy <= sy1; ++sy) {
+			sectorMap.erase((sx << 16) | sy);
+		}
+	}
+}
+
+} // namespace
+
 void Map::getSpectators(SpectatorVec& spectators, const Position& centerPos, bool multifloor /*= false*/,
                         bool onlyPlayers /*= false*/, int32_t minRangeX /*= 0*/, int32_t maxRangeX /*= 0*/,
                         int32_t minRangeY /*= 0*/, int32_t maxRangeY /*= 0*/)
@@ -449,23 +481,28 @@ void Map::getSpectators(SpectatorVec& spectators, const Position& centerPos, boo
 	minRangeY = (minRangeY == 0 ? -maxViewportY : -minRangeY);
 	maxRangeY = (maxRangeY == 0 ? maxViewportY : maxRangeY);
 
+	const uint32_t sectorKey = spectatorSectorKey(centerPos.x, centerPos.y);
 	if (minRangeX == -maxViewportX && maxRangeX == maxViewportX && minRangeY == -maxViewportY &&
 	    maxRangeY == maxViewportY && multifloor) {
 		if (onlyPlayers) {
-			auto it = playersSpectatorCache.find(centerPos);
-			if (it != playersSpectatorCache.end()) {
-				if (spectators.empty()) {
-					spectators = it->second;
-				} else {
-					spectators.insert(it->second.begin(), it->second.end());
+			if (auto secIt = playersSpectatorCacheBySector.find(sectorKey);
+			    secIt != playersSpectatorCacheBySector.end()) {
+				auto it = secIt->second.find(centerPos);
+				if (it != secIt->second.end()) {
+					if (spectators.empty()) {
+						spectators = it->second;
+					} else {
+						spectators.insert(it->second.begin(), it->second.end());
+					}
+					foundCache = true;
 				}
-				foundCache = true;
 			}
 		}
 
 		if (!foundCache) {
-			auto it = spectatorCache.find(centerPos);
-			if (it != spectatorCache.end()) {
+			auto secIt = spectatorCacheBySector.find(sectorKey);
+			auto it = (secIt != spectatorCacheBySector.end()) ? secIt->second.find(centerPos) : SpectatorCache::iterator{};
+			if (secIt != spectatorCacheBySector.end() && it != secIt->second.end()) {
 				if (!onlyPlayers) {
 					if (spectators.empty()) {
 						spectators = it->second;
@@ -517,17 +554,21 @@ void Map::getSpectators(SpectatorVec& spectators, const Position& centerPos, boo
 
 		if (cacheResult) {
 			if (onlyPlayers) {
-				playersSpectatorCache[centerPos] = spectators;
+				playersSpectatorCacheBySector[sectorKey][centerPos] = spectators;
 			} else {
-				spectatorCache[centerPos] = spectators;
+				spectatorCacheBySector[sectorKey][centerPos] = spectators;
 			}
 		}
 	}
 }
 
-void Map::clearSpectatorCache() { spectatorCache.clear(); }
+void Map::clearSpectatorCache() { spectatorCacheBySector.clear(); }
 
-void Map::clearPlayersSpectatorCache() { playersSpectatorCache.clear(); }
+void Map::clearSpectatorCache(const Position& pos) { clearSectorRange(spectatorCacheBySector, pos); }
+
+void Map::clearPlayersSpectatorCache() { playersSpectatorCacheBySector.clear(); }
+
+void Map::clearPlayersSpectatorCache(const Position& pos) { clearSectorRange(playersSpectatorCacheBySector, pos); }
 
 bool Map::canThrowObjectTo(const Position& fromPos, const Position& toPos, bool checkLineOfSight /*= true*/,
                            bool sameFloor /*= false*/, int32_t rangex /*= Map::maxClientViewportX*/,
@@ -905,15 +946,52 @@ bool Map::getPathMatching(const std::shared_ptr<const Creature>& creature, const
 	return true;
 }
 
-// AStarNodes
+// AStarNodes (Item 5: thread_local scratch pool + generation counter = O(1) init, zero per-search heap alloc)
+namespace {
+struct AStarScratch
+{
+	std::vector<AStarNode> nodes;
+	std::vector<uint32_t> visitGen;
+	std::vector<NodeState> state;
+	uint32_t gen = 0;
+	bool inUse = false;
+};
+thread_local AStarScratch g_astarScratch;
+} // namespace
+
 AStarNodes::AStarNodes(uint16_t startX, uint16_t startY, int32_t maxDistance) :
     startX(startX),
     startY(startY),
     // Every step takes an iteration, so the search can't get any further than this
-    radius(std::min<int>(maxDistance, MAX_ITERATIONS)),
-    nodes(std::make_unique_for_overwrite<AStarNode[]>(gridSize())),
-    state(gridSize(), NONE)
+    radius(std::min<int>(maxDistance, MAX_ITERATIONS))
 {
+	const size_t gridSize = static_cast<size_t>(radius * 2 + 1) * static_cast<size_t>(radius * 2 + 1);
+	if (!g_astarScratch.inUse) {
+		g_astarScratch.inUse = true;
+		usingScratch = true;
+		if (g_astarScratch.nodes.size() < gridSize) {
+			g_astarScratch.nodes.resize(gridSize);
+			g_astarScratch.visitGen.resize(gridSize, 0);
+			g_astarScratch.state.resize(gridSize, NONE);
+		}
+		if (++g_astarScratch.gen == 0) {
+			std::fill(g_astarScratch.visitGen.begin(), g_astarScratch.visitGen.end(), 0);
+			g_astarScratch.gen = 1;
+		}
+		gen = g_astarScratch.gen;
+		nodes = g_astarScratch.nodes.data();
+		visitGen = g_astarScratch.visitGen.data();
+		state = g_astarScratch.state.data();
+	} else {
+		fallbackNodes.resize(gridSize);
+		fallbackVisitGen.assign(gridSize, 0);
+		fallbackState.assign(gridSize, NONE);
+		gen = 1;
+		nodes = fallbackNodes.data();
+		visitGen = fallbackVisitGen.data();
+		state = fallbackState.data();
+	}
+
 	int idx = index(startX, startY);
 	AStarNode& n = nodes[idx];
 	n.parent = nullptr;
@@ -922,8 +1000,16 @@ AStarNodes::AStarNodes(uint16_t startX, uint16_t startY, int32_t maxDistance) :
 	n.g = 0;
 	n.f = 0;
 
+	visitGen[idx] = gen;
 	state[idx] = OPEN;
 	openSet.push(&n);
+}
+
+AStarNodes::~AStarNodes()
+{
+	if (usingScratch) {
+		g_astarScratch.inUse = false;
+	}
 }
 
 AStarNode* AStarNodes::createNode(AStarNode* parent, uint16_t x, uint16_t y, uint16_t g, uint16_t f)
@@ -940,6 +1026,7 @@ AStarNode* AStarNodes::createNode(AStarNode* parent, uint16_t x, uint16_t y, uin
 	n.g = g;
 	n.f = f;
 
+	visitGen[idx] = gen;
 	state[idx] = OPEN;
 	openSet.push(&n);
 	return &n;
@@ -948,7 +1035,7 @@ AStarNode* AStarNodes::createNode(AStarNode* parent, uint16_t x, uint16_t y, uin
 AStarNode* AStarNodes::getNodeByPosition(uint16_t x, uint16_t y)
 {
 	int idx = index(x, y);
-	if (idx < 0 || state[idx] == NONE) {
+	if (idx < 0 || visitGen[idx] != gen || state[idx] == NONE) {
 		return nullptr;
 	}
 	return &nodes[idx];
@@ -961,10 +1048,11 @@ AStarNode* AStarNodes::getBestNode()
 		openSet.pop();
 
 		int idx = index(n->x, n->y);
-		if (idx < 0 || state[idx] == CLOSED) {
+		if (idx < 0 || (visitGen[idx] == gen && state[idx] == CLOSED)) {
 			continue; // stale entry
 		}
 
+		visitGen[idx] = gen;
 		state[idx] = CLOSED;
 		return n;
 	}

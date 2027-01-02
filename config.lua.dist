@@ -44,6 +44,8 @@ enableTwoFactorAuth = true
 -- lost its path is re-evaluated every bucket * 10 = ~2s worst case at default
 -- 200ms. Lower values make followers recover faster but increase CPU.
 followPathCheckInterval = 200
+-- pathFailBackoffMs: backoff (ms) before retrying an unreachable A* path for the same monster/target pair (0 = disabled)
+pathFailBackoffMs = 1500
 
 -- Deaths
 -- NOTE: Leave deathLosePercent as -1 if you want to use the default

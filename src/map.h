@@ -62,6 +62,10 @@ public:
 
 	// The grid covers up to maxDistance tiles from the start, on either axis
 	AStarNodes(uint16_t startX, uint16_t startY, int32_t maxDistance);
+	~AStarNodes();
+
+	AStarNodes(const AStarNodes&) = delete;
+	AStarNodes& operator=(const AStarNodes&) = delete;
 	AStarNode* createNode(AStarNode* parent, uint16_t x, uint16_t y, uint16_t g, uint16_t f);
 	AStarNode* getNodeByPosition(uint16_t x, uint16_t y);
 	AStarNode* getBestNode();
@@ -71,8 +75,6 @@ public:
 	                                const std::shared_ptr<const Tile>& tile);
 
 private:
-	int gridSize() const { return (radius * 2 + 1) * (radius * 2 + 1); }
-
 	inline int index(uint16_t x, uint16_t y) const
 	{
 		int dx = static_cast<int>(x) - startX;
@@ -88,9 +90,15 @@ private:
 	uint16_t startX;
 	uint16_t startY;
 	int radius;
-
-	std::unique_ptr<AStarNode[]> nodes; // uninitialized where state is NONE
-	std::vector<NodeState> state;
+	uint32_t gen = 0;
+	bool usingScratch = false;
+	AStarNode* nodes = nullptr;
+	uint32_t* visitGen = nullptr;
+	NodeState* state = nullptr;
+	// Re-entrancy fallback buffers used only if another AStarNodes is active on the same thread.
+	std::vector<AStarNode> fallbackNodes;
+	std::vector<uint32_t> fallbackVisitGen;
+	std::vector<NodeState> fallbackState;
 
 	struct NodeCompare
 	{
@@ -101,6 +109,7 @@ private:
 };
 
 using SpectatorCache = std::unordered_map<Position, SpectatorVec, PositionHash>;
+using SpectatorSectorMap = std::unordered_map<uint32_t, SpectatorCache>;
 
 static constexpr int32_t FLOOR_BITS = 3;
 static constexpr int32_t FLOOR_SIZE = (1 << FLOOR_BITS);
@@ -256,7 +265,9 @@ public:
 	                   int32_t maxRangeY = 0);
 
 	void clearSpectatorCache();
+	void clearSpectatorCache(const Position& pos);
 	void clearPlayersSpectatorCache();
+	void clearPlayersSpectatorCache(const Position& pos);
 
 	/**
 	 * Checks if you can throw an object to that position
@@ -307,8 +318,8 @@ public:
 	Towns towns;
 
 private:
-	SpectatorCache spectatorCache;
-	SpectatorCache playersSpectatorCache;
+	SpectatorSectorMap spectatorCacheBySector;
+	SpectatorSectorMap playersSpectatorCacheBySector;
 
 	QTreeNode root;
 

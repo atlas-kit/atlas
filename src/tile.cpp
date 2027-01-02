@@ -797,9 +797,9 @@ std::shared_ptr<Thing> Tile::queryDestination(int32_t&, const std::shared_ptr<co
 void Tile::addThing(int32_t, const std::shared_ptr<Thing>& thing)
 {
 	if (const auto& creature = thing->asCreature()) {
-		g_game.map.clearSpectatorCache();
+		g_game.map.clearSpectatorCache(getPosition());
 		if (creature->asPlayer()) {
-			g_game.map.clearPlayersSpectatorCache();
+			g_game.map.clearPlayersSpectatorCache(getPosition());
 		}
 
 		creature->setParent(asTile());
@@ -992,9 +992,9 @@ void Tile::removeThing(const std::shared_ptr<Thing>& thing, uint32_t count)
 		if (creatures) {
 			auto it = std::find(creatures->begin(), creatures->end(), thing);
 			if (it != creatures->end()) {
-				g_game.map.clearSpectatorCache();
+				g_game.map.clearSpectatorCache(getPosition());
 				if (creature->asPlayer()) {
-					g_game.map.clearPlayersSpectatorCache();
+					g_game.map.clearPlayersSpectatorCache(getPosition());
 				}
 
 				creatures->erase(it);
@@ -1325,9 +1325,9 @@ void Tile::internalAddThing(uint32_t, const std::shared_ptr<Thing>& thing)
 	thing->setParent(asTile());
 
 	if (const auto& creature = thing->asCreature()) {
-		g_game.map.clearSpectatorCache();
+		g_game.map.clearSpectatorCache(getPosition());
 		if (creature->asPlayer()) {
-			g_game.map.clearPlayersSpectatorCache();
+			g_game.map.clearPlayersSpectatorCache(getPosition());
 		}
 
 		CreatureVector* creatures = makeCreatures();

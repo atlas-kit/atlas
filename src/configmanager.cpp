@@ -286,6 +286,7 @@ bool ConfigManager::load()
 	integer[STAMINA_REGEN_MINUTE] = getGlobalNumber(L, "timeToRegenMinuteStamina", 3 * 60);
 	integer[STAMINA_REGEN_PREMIUM] = getGlobalNumber(L, "timeToRegenMinutePremiumStamina", 6 * 60);
 	integer[FOLLOW_PATH_CHECK_INTERVAL] = getGlobalNumber(L, "followPathCheckInterval", 200);
+	integer[PATH_FAIL_BACKOFF_MS] = std::max<int32_t>(0, getGlobalNumber(L, "pathFailBackoffMs", 1500));
 
 	expStages = loadXMLStages();
 	if (expStages.empty()) {

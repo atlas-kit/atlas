@@ -119,6 +119,7 @@ enum integer_config_t
 	STAMINA_REGEN_MINUTE,
 	STAMINA_REGEN_PREMIUM,
 	FOLLOW_PATH_CHECK_INTERVAL,
+	PATH_FAIL_BACKOFF_MS,
 
 	LAST_INTEGER_CONFIG /* this must be the last one */
 };
