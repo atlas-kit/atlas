@@ -373,7 +373,7 @@ void ProtocolGame::logout(bool displayEffect)
 		}
 	}
 
-	if (const int64_t cooldownMs = getNumber(ConfigManager::RELOGIN_COOLDOWN_MS); cooldownMs > 0 && player) {
+	if (const int64_t cooldownMs = getNumber(ConfigManager::RELOGIN_COOLDOWN_MS); cooldownMs > 0) {
 		const int64_t now = nowSteadyMs();
 		if (g_reloginCooldownUntil.size() > 10000) {
 			std::erase_if(g_reloginCooldownUntil, [now](const auto& kv) { return kv.second <= now; });
