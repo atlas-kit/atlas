@@ -4533,9 +4533,12 @@ void Game::internalDecayItem(const std::shared_ptr<Item>& item)
 		startDecay(transformItem(item, decayTo));
 	} else {
 		if (const auto& player = item->getHoldingPlayer()) {
+			// an equipped ring has its own item type, only the unequipped one is a supply
 			const ItemType& it = Item::items[item->getID()];
-			player->sendSupplyUsed(it.transformDeEquipTo != 0 ? Item::items[it.transformDeEquipTo].clientId
-			                                                  : item->getClientID());
+			const ItemType& supplyType = it.transformDeEquipTo != 0 ? Item::items[it.transformDeEquipTo] : it;
+			if (supplyType.isSupply()) {
+				player->sendSupplyUsed(supplyType.clientId);
+			}
 		}
 		ReturnValue ret = internalRemoveItem(item);
 		if (ret != RETURNVALUE_NOERROR) {

@@ -247,9 +247,6 @@ bool Actions::useItem(const std::shared_ptr<Player>& player, const Position& pos
 	auto cooldown = std::chrono::milliseconds{getNumber(ConfigManager::ACTIONS_DELAY_INTERVAL)};
 	player->setNextAction(std::chrono::steady_clock::now() + cooldown);
 	player->sendUseItemCooldown(cooldown);
-	if (item->isSupply()) {
-		player->sendSupplyUsed(item->getClientID());
-	}
 
 	if (isHotkey) {
 		uint16_t subType = item->getSubType();

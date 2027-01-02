@@ -292,10 +292,14 @@ function Player:conjureItem(reagentId, conjureId, conjureCount, effect)
 		end
 	end
 
-	if reagentId ~= 0 and not self:removeItem(reagentId, 1, -1) then
-		self:sendCancelMessage(RETURNVALUE_YOUNEEDAMAGICITEMTOCASTSPELL)
-		self:getPosition():sendMagicEffect(CONST_ME_POFF)
-		return false
+	if reagentId ~= 0 then
+		local reagent = self:getItemById(reagentId, true)
+		if not reagent or not self:removeItem(reagentId, 1, -1) then
+			self:sendCancelMessage(RETURNVALUE_YOUNEEDAMAGICITEMTOCASTSPELL)
+			self:getPosition():sendMagicEffect(CONST_ME_POFF)
+			return false
+		end
+		self:sendSupplyUsed(reagent)
 	end
 
 	local item = self:addItem(conjureId, conjureCount)

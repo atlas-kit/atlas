@@ -1904,7 +1904,8 @@ BlockType_t Player::blockHit(const std::shared_ptr<Creature>& attacker, CombatTy
 				continue;
 			}
 
-			const auto& item = inventory[slot];
+			// copied because using the last charge removes the item from the slot
+			const auto item = inventory[slot];
 			if (!item) {
 				continue;
 			}
@@ -1925,6 +1926,9 @@ BlockType_t Player::blockHit(const std::shared_ptr<Creature>& attacker, CombatTy
 
 				uint16_t charges = item->getCharges();
 				if (charges != 0) {
+					if (it.isSupply()) {
+						sendSupplyUsed(it.clientId);
+					}
 					g_game.transformItem(item, item->getID(), charges - 1);
 				}
 			}
@@ -1938,6 +1942,9 @@ BlockType_t Player::blockHit(const std::shared_ptr<Creature>& attacker, CombatTy
 
 					uint16_t charges = item->getCharges();
 					if (charges != 0) {
+						if (it.isSupply()) {
+							sendSupplyUsed(it.clientId);
+						}
 						g_game.transformItem(item, item->getID(), charges - 1);
 					}
 				}
@@ -3095,12 +3102,6 @@ void Player::postRemoveNotification(const std::shared_ptr<Thing>& thing, const s
 	}
 
 	if (const auto& item = thing->asItem()) {
-		if (item->isSupply()) {
-			if (const auto& player = item->getHoldingPlayer()) {
-				player->sendSupplyUsed(item->getClientID());
-			}
-		}
-
 		if (const auto& container = item->asContainer()) {
 			if (container->isRemoved() || !getPosition().isInRange(container->getPosition(), 1, 1, 0)) {
 				autoCloseContainers(container);

@@ -347,6 +347,9 @@ void Weapon::onUsedWeapon(const std::shared_ptr<Player>& player, const std::shar
 		case WEAPONACTION_REMOVECHARGE: {
 			uint16_t charges = item->getCharges();
 			if (charges != 0 && getBoolean(ConfigManager::REMOVE_WEAPON_CHARGES)) {
+				if (item->isSupply()) {
+					player->sendSupplyUsed(item->getClientID());
+				}
 				g_game.transformItem(item, item->getID(), charges - 1);
 			}
 			break;

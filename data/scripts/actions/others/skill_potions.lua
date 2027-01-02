@@ -58,6 +58,7 @@ function action.onUse(player, item, fromPosition, target, toPosition, isHotkey)
     player:getPosition():sendMagicEffect(potion.effect)
 
     if configManager.getBoolean(configKeys.REMOVE_POTION_CHARGES) then
+        player:sendSupplyUsed(item)
         item:remove(1)
     end
 
