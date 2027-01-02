@@ -236,11 +236,18 @@ function Player:onWrapItem(item)
 
 	if not Event.onPlayerWrapItem or Event.onPlayerWrapItem(self, item) then
 		local oldId = item:getId()
+		local isStoreItem = item:isStoreItem()
 		item:remove(1)
 
 		local item = tile:addItem(wrapId)
 		if item then
 			item:setAttribute("wrapid", oldId)
+			if isStoreItem then
+				item:setStoreItem(true)
+			end
+			if wrapId == ITEM_DECORATION_KIT then
+				item:setAttribute(ITEM_ATTRIBUTE_DESCRIPTION, "Unwrap it in your own house to create a " .. ItemType(oldId):getName() .. ".")
+			end
 		end
 	end
 end
