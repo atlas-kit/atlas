@@ -92,6 +92,7 @@ private:
 	std::unique_ptr<Impl> impl_;
 
 	friend class DBTransaction;
+	friend class DatabaseTasks;
 };
 
 class DBResult

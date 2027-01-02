@@ -26,9 +26,16 @@ public:
 	static bool preloadPlayer(const std::shared_ptr<Player>& player);
 
 	static bool loadPlayerById(const std::shared_ptr<Player>& player, uint32_t id);
+	static void loadPlayerByIdAsync(uint32_t id, std::function<void(std::shared_ptr<DBResult>)> callback);
 	static bool loadPlayerByName(const std::shared_ptr<Player>& player, const std::string& name);
 	static bool loadPlayer(const std::shared_ptr<Player>& player, std::shared_ptr<DBResult> result);
+	static void loadDepotItems(const std::shared_ptr<Player>& player);
+	static void loadInboxItems(const std::shared_ptr<Player>& player);
+	static void loadStoreInboxItems(const std::shared_ptr<Player>& player);
 	static bool savePlayer(const std::shared_ptr<Player>& player);
+	static bool savePlayerAsync(const std::shared_ptr<Player>& player);
+	static bool isPlayerSaving(uint32_t guid);
+	static void waitForPlayerSave(uint32_t guid, std::function<void()> callback);
 	static uint32_t getGuidByName(const std::string& name);
 	static bool getGuidByNameEx(uint32_t& guid, bool& specialVip, std::string& name);
 	static std::string getNameByGuid(uint32_t guid);

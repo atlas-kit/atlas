@@ -644,6 +644,17 @@ void Player::setStorageValue(uint32_t key, std::optional<int32_t> value, bool is
 	}
 
 	Creature::setStorageValue(key, value, isSpawn);
+	if (!isSpawn) {
+		// Inspect the final storageMap state after Creature::setStorageValue so any
+		// re-entrant callback that mutated the same key is faithfully persisted.
+		if (getStorageMap().contains(key)) {
+			dirtyStorageKeys.insert(key);
+			deletedStorageKeys.erase(key);
+		} else {
+			deletedStorageKeys.insert(key);
+			dirtyStorageKeys.erase(key);
+		}
+	}
 }
 
 bool Player::canSee(const Position& pos) const
@@ -747,8 +758,35 @@ bool Player::isNearDepotBox() const
 	return false;
 }
 
+void Player::ensureDepotLoaded()
+{
+	if (depotLoaded || guid == 0) {
+		return;
+	}
+	IOLoginData::loadDepotItems(asPlayer());
+}
+
+void Player::ensureInboxLoaded()
+{
+	if (inboxLoaded || guid == 0) {
+		return;
+	}
+	IOLoginData::loadInboxItems(asPlayer());
+}
+
+void Player::ensureStoreInboxLoaded()
+{
+	if (storeInboxLoaded || guid == 0) {
+		return;
+	}
+	IOLoginData::loadStoreInboxItems(asPlayer());
+}
+
 std::shared_ptr<DepotChest> Player::getDepotChest(uint32_t depotId, bool autoCreate)
 {
+	if (!depotLoaded && guid != 0) {
+		ensureDepotLoaded();
+	}
 	auto it = depotChests.find(depotId);
 	if (it != depotChests.end()) {
 		return it->second;
@@ -1174,10 +1212,14 @@ void Player::onRemoveCreature(const std::shared_ptr<Creature>& creature, bool is
 		}
 
 		bool saved = false;
-		for (uint32_t tries = 0; tries < 3; ++tries) {
-			if (IOLoginData::savePlayer(asPlayer())) {
-				saved = true;
-				break;
+		if (g_game.getGameState() != GAME_STATE_SHUTDOWN && IOLoginData::savePlayerAsync(asPlayer())) {
+			saved = true;
+		} else {
+			for (uint32_t tries = 0; tries < 3; ++tries) {
+				if (IOLoginData::savePlayer(asPlayer())) {
+					saved = true;
+					break;
+				}
 			}
 		}
 
@@ -2796,6 +2838,7 @@ void Player::addThing(int32_t index, const std::shared_ptr<Thing>& thing)
 	if (!item) {
 		return /*RETURNVALUE_NOTPOSSIBLE*/;
 	}
+	inventoryDirty = true;
 
 	item->setParent(asPlayer());
 	inventory[index] = item;
@@ -2815,6 +2858,7 @@ void Player::updateThing(const std::shared_ptr<Thing>& thing, uint16_t itemId, u
 	if (!item) {
 		return /*RETURNVALUE_NOTPOSSIBLE*/;
 	}
+	inventoryDirty = true;
 
 	item->setID(itemId);
 	item->setSubType(count);
@@ -2841,6 +2885,7 @@ void Player::replaceThing(uint32_t index, const std::shared_ptr<Thing>& thing)
 	if (!item) {
 		return /*RETURNVALUE_NOTPOSSIBLE*/;
 	}
+	inventoryDirty = true;
 
 	// send to client
 	sendInventoryItem(static_cast<slots_t>(index), item);
@@ -2859,6 +2904,7 @@ void Player::removeThing(const std::shared_ptr<Thing>& thing, uint32_t count)
 	if (!item) {
 		return /*RETURNVALUE_NOTPOSSIBLE*/;
 	}
+	inventoryDirty = true;
 
 	int32_t index = getThingIndex(thing);
 	if (index == -1) {
@@ -3196,6 +3242,7 @@ void Player::internalAddThing(uint32_t index, const std::shared_ptr<Thing>& thin
 		}
 
 		inventory[index] = item;
+		inventoryDirty = true;
 		item->setParent(asPlayer());
 	}
 }

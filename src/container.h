@@ -126,6 +126,10 @@ public:
 	void internalAddThing(uint32_t index, const std::shared_ptr<Thing>& thing) override final;
 	void startDecaying() override final;
 
+	bool isDirty() const { return dirty; }
+	void clearDirty() { dirty = false; }
+	void markDirty();
+
 	uint32_t serializationCount = 0;
 
 protected:
@@ -138,6 +142,7 @@ private:
 
 	bool unlocked;
 	bool pagination;
+	bool dirty = false;
 
 	void onAddContainerItem(const std::shared_ptr<Item>& item);
 	void onUpdateContainerItem(uint32_t index, const std::shared_ptr<Item>& oldItem,
