@@ -9,10 +9,12 @@ local function ensureBestiaryCache()
 		local entries = {}
 		for _, monsterType in pairs(class.monsterTypes) do
 			local info = monsterType:getBestiaryInfo()
-			entries[#entries + 1] = {
-				key = PlayerStorageKeys.bestiaryKillsBase + info.raceId,
-				prowess = info.prowess
-			}
+			if info then
+				entries[#entries + 1] = {
+					key = PlayerStorageKeys.bestiaryKillsBase + info.raceId,
+					prowess = info.prowess
+				}
+			end
 		end
 		list[#list + 1] = {
 			name = class.name,

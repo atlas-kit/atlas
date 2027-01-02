@@ -124,7 +124,7 @@ local function chunk(source, index, size)
 end
 
 local function normalizeVocation(vocation)
-	if not vocation or vocation == 0xFFFFFFFF then
+	if type(vocation) ~= "number" or vocation == 0xFFFFFFFF then
 		return 0xFFFFFFFF
 	end
 	if relatedIdsVocation[vocation] then

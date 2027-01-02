@@ -9,12 +9,14 @@ local function ensureClassCache()
 		local list = {}
 		for _, monsterType in pairs(class.monsterTypes) do
 			local info = monsterType:getBestiaryInfo()
-			list[#list + 1] = {
-				raceId = info.raceId,
-				prowess = info.prowess,
-				expertise = info.expertise,
-				mastery = info.mastery
-			}
+			if info then
+				list[#list + 1] = {
+					raceId = info.raceId,
+					prowess = info.prowess,
+					expertise = info.expertise,
+					mastery = info.mastery
+				}
+			end
 		end
 		map[class.name] = list
 	end
@@ -35,12 +37,14 @@ function handler.onReceive(player, msg)
 			local monsterType = MonsterType(raceId)
 			if monsterType and player:getBestiaryKills(raceId) > 0 then
 				local info = monsterType:getBestiaryInfo()
-				entries[#entries + 1] = {
-					raceId = info.raceId,
-					prowess = info.prowess,
-					expertise = info.expertise,
-					mastery = info.mastery
-				}
+				if info then
+					entries[#entries + 1] = {
+						raceId = info.raceId,
+						prowess = info.prowess,
+						expertise = info.expertise,
+						mastery = info.mastery
+					}
+				end
 			end
 		end
 	else
