@@ -140,7 +140,62 @@ public:
 		return &buffer[HEADER_LENGTH];
 	}
 
+	void ensureCapacity(size_t needed) { buffer.ensure(needed); }
+
 protected:
+	struct TieredMsgBuffer
+	{
+		static constexpr size_t SMALL_CAP = 1024;
+		static constexpr size_t MED_CAP = 8192;
+		static constexpr size_t MAX_CAP = NETWORKMESSAGE_MAXSIZE;
+
+		uint8_t inlineBuf[SMALL_CAP];
+		std::unique_ptr<uint8_t[]> heapBuf;
+		size_t cap = SMALL_CAP;
+
+		TieredMsgBuffer() noexcept {}
+		TieredMsgBuffer(const TieredMsgBuffer& o) : cap(o.cap)
+		{
+			if (o.heapBuf) {
+				heapBuf = std::make_unique_for_overwrite<uint8_t[]>(cap);
+				std::memcpy(heapBuf.get(), o.heapBuf.get(), cap);
+			} else {
+				std::memcpy(inlineBuf, o.inlineBuf, SMALL_CAP);
+			}
+		}
+		TieredMsgBuffer& operator=(const TieredMsgBuffer& o)
+		{
+			if (this == &o) return *this;
+			cap = o.cap;
+			if (o.heapBuf) {
+				heapBuf = std::make_unique_for_overwrite<uint8_t[]>(cap);
+				std::memcpy(heapBuf.get(), o.heapBuf.get(), cap);
+			} else {
+				heapBuf.reset();
+				std::memcpy(inlineBuf, o.inlineBuf, SMALL_CAP);
+			}
+			return *this;
+		}
+
+		uint8_t* data() noexcept { return heapBuf ? heapBuf.get() : inlineBuf; }
+		const uint8_t* data() const noexcept { return heapBuf ? heapBuf.get() : inlineBuf; }
+		size_t size() const noexcept { return MAX_CAP; }
+		uint8_t& operator[](size_t i) noexcept { return data()[i]; }
+		const uint8_t& operator[](size_t i) const noexcept { return data()[i]; }
+
+		void ensure(size_t needed)
+		{
+			if (needed <= cap) {
+				return;
+			}
+			const size_t newCap = (needed <= MED_CAP) ? MED_CAP : MAX_CAP;
+			auto next = std::make_unique_for_overwrite<uint8_t[]>(newCap);
+			std::memcpy(next.get(), data(), cap);
+			heapBuf = std::move(next);
+			cap = newCap;
+		}
+	};
+
 	struct NetworkMessageInfo
 	{
 		MsgSize_t length = 0;
@@ -149,10 +204,17 @@ protected:
 	};
 
 	NetworkMessageInfo info;
-	std::array<uint8_t, NETWORKMESSAGE_MAXSIZE> buffer;
+	TieredMsgBuffer buffer;
 
 private:
-	bool canAdd(size_t size) const { return (size + info.position) < MAX_BODY_LENGTH; }
+	bool canAdd(size_t size)
+	{
+		if ((size + info.position) >= MAX_BODY_LENGTH) {
+			return false;
+		}
+		buffer.ensure(size + info.position + 16);
+		return true;
+	}
 
 	bool canRead(int32_t size)
 	{

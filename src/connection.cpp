@@ -201,6 +201,7 @@ void Connection::parseHeader(const boost::system::error_code& error)
 
 		// Read packet content
 		msg.setLength(size + NetworkMessage::HEADER_LENGTH);
+		msg.ensureCapacity(size + 16);
 		boost::asio::async_read(
 		    socket, boost::asio::buffer(msg.getBodyBuffer(), size),
 		    recycled([thisPtr = shared_from_this()](const boost::system::error_code& error,
