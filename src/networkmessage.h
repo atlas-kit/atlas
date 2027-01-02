@@ -149,7 +149,7 @@ protected:
 		static constexpr size_t MED_CAP = 8192;
 		static constexpr size_t MAX_CAP = NETWORKMESSAGE_MAXSIZE;
 
-		uint8_t inlineBuf[SMALL_CAP];
+		std::array<uint8_t, SMALL_CAP> inlineBuf;
 		std::unique_ptr<uint8_t[]> heapBuf;
 		size_t cap = SMALL_CAP;
 
@@ -158,39 +158,41 @@ protected:
 		{
 			if (o.heapBuf) {
 				heapBuf = std::make_unique_for_overwrite<uint8_t[]>(cap);
-				std::memcpy(heapBuf.get(), o.heapBuf.get(), cap);
+				std::copy_n(o.heapBuf.get(), cap, heapBuf.get());
 			} else {
-				std::memcpy(inlineBuf, o.inlineBuf, SMALL_CAP);
+				inlineBuf = o.inlineBuf;
 			}
 		}
 		TieredMsgBuffer& operator=(const TieredMsgBuffer& o)
 		{
-			if (this == &o) return *this;
+			if (this == &o) {
+				return *this;
+			}
 			cap = o.cap;
 			if (o.heapBuf) {
 				heapBuf = std::make_unique_for_overwrite<uint8_t[]>(cap);
-				std::memcpy(heapBuf.get(), o.heapBuf.get(), cap);
+				std::copy_n(o.heapBuf.get(), cap, heapBuf.get());
 			} else {
 				heapBuf.reset();
-				std::memcpy(inlineBuf, o.inlineBuf, SMALL_CAP);
+				inlineBuf = o.inlineBuf;
 			}
 			return *this;
 		}
 
-		uint8_t* data() noexcept { return heapBuf ? heapBuf.get() : inlineBuf; }
-		const uint8_t* data() const noexcept { return heapBuf ? heapBuf.get() : inlineBuf; }
+		uint8_t* data() noexcept { return heapBuf ? heapBuf.get() : inlineBuf.data(); }
+		const uint8_t* data() const noexcept { return heapBuf ? heapBuf.get() : inlineBuf.data(); }
 		size_t size() const noexcept { return MAX_CAP; }
 		uint8_t& operator[](size_t i) noexcept { return data()[i]; }
 		const uint8_t& operator[](size_t i) const noexcept { return data()[i]; }
 
 		void ensure(size_t needed)
 		{
-			if (needed <= cap) {
+			if (needed <= cap || cap >= MAX_CAP) {
 				return;
 			}
 			const size_t newCap = (needed <= MED_CAP) ? MED_CAP : MAX_CAP;
 			auto next = std::make_unique_for_overwrite<uint8_t[]>(newCap);
-			std::memcpy(next.get(), data(), cap);
+			std::copy_n(data(), cap, next.get());
 			heapBuf = std::move(next);
 			cap = newCap;
 		}
