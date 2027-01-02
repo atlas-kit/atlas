@@ -4685,7 +4685,21 @@ void Game::cleanup(std::chrono::steady_clock::time_point virtualNow)
 	// iterating, which would invalidate the cached end iterator and lose the new
 	// entry to the trailing clear(). Drain the queue into a local first so any
 	// re-entrant push_back goes to a fresh container processed on the next tick.
-	auto pending = std::exchange(toDecayItems, {});
+	// Bound per-tick decay admission work so massive bursts of newly decaying items (e.g., AoE fields,
+	// corpses, or scripted spawns) cannot stall Game::checkCreatures on the Dispatcher thread.
+	// Slicing from the tail keeps vector truncation O(1); remaining items are admitted on subsequent ticks.
+	constexpr size_t MAX_CLEANUP_ITEMS_PER_TICK = 256;
+	decltype(toDecayItems) pending;
+	if (toDecayItems.size() <= MAX_CLEANUP_ITEMS_PER_TICK) {
+		pending = std::exchange(toDecayItems, {});
+	} else {
+		const size_t splitIdx = toDecayItems.size() - MAX_CLEANUP_ITEMS_PER_TICK;
+		pending.reserve(MAX_CLEANUP_ITEMS_PER_TICK);
+		for (size_t i = splitIdx; i < toDecayItems.size(); ++i) {
+			pending.push_back(std::move(toDecayItems[i]));
+		}
+		toDecayItems.resize(splitIdx);
+	}
 	for (const auto& [item, generation] : pending) {
 		if (item->getDecaying() != DECAYING_TRUE || generation != item->getDecayGeneration()) {
 			continue;
