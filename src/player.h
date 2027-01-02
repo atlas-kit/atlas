@@ -186,6 +186,9 @@ public:
 		if (!inbox) {
 			inbox = std::make_shared<Inbox>(ITEM_INBOX);
 		}
+		if (!inboxLoaded && guid != 0) {
+			ensureInboxLoaded();
+		}
 		return inbox;
 	}
 
@@ -195,8 +198,27 @@ public:
 			storeInbox = std::make_shared<StoreInbox>(ITEM_STORE_INBOX);
 			storeInbox->setParent(shared_from_this());
 		}
+		if (!storeInboxLoaded && guid != 0) {
+			ensureStoreInboxLoaded();
+		}
 		return storeInbox;
 	}
+
+	bool isDepotLoaded() const { return depotLoaded; }
+	bool isInboxLoaded() const { return inboxLoaded; }
+	bool isStoreInboxLoaded() const { return storeInboxLoaded; }
+	bool isInventoryDirty() const { return inventoryDirty; }
+	void setDepotLoaded(bool v) { depotLoaded = v; }
+	void setInboxLoaded(bool v) { inboxLoaded = v; }
+	void setStoreInboxLoaded(bool v) { storeInboxLoaded = v; }
+	void markInventoryDirty() { inventoryDirty = true; }
+	void clearInventoryDirty() { inventoryDirty = false; }
+	const auto& getDirtyStorageKeys() const { return dirtyStorageKeys; }
+	const auto& getDeletedStorageKeys() const { return deletedStorageKeys; }
+	void clearStorageDirty() { dirtyStorageKeys.clear(); deletedStorageKeys.clear(); }
+	void ensureDepotLoaded();
+	void ensureInboxLoaded();
+	void ensureStoreInboxLoaded();
 
 	uint64_t getClientIcons() const;
 
@@ -1350,6 +1372,12 @@ private:
 	std::weak_ptr<GuildRank> guildRank;
 	Group* group = nullptr;
 	std::shared_ptr<Inbox> inbox = nullptr;
+	bool depotLoaded = false;
+	bool inboxLoaded = false;
+	bool storeInboxLoaded = false;
+	bool inventoryDirty = false;
+	std::unordered_set<uint32_t> dirtyStorageKeys;
+	std::unordered_set<uint32_t> deletedStorageKeys;
 	std::weak_ptr<Item> tradeItem;
 	std::shared_ptr<Item> inventory[CONST_SLOT_LAST + 1] = {};
 	std::weak_ptr<Item> writeItem;

@@ -83,6 +83,8 @@ mysqlPass = ""
 mysqlDatabase = "atlas"
 mysqlPort = 3306
 mysqlSock = ""
+-- databaseGroupCommitSize: maximum async save transactions merged into a single BEGIN..COMMIT batch
+databaseGroupCommitSize = 24
 
 -- Misc.
 -- NOTE: classicAttackSpeed set to true makes players constantly attack at regular

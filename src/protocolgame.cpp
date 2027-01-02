@@ -155,6 +155,21 @@ void ProtocolGame::release()
 void ProtocolGame::login(uint32_t characterId, uint32_t accountId, OperatingSystem_t operatingSystem)
 {
 	// dispatcher thread
+	// Enforce strict read-your-own-writes ordering against in-flight asynchronous saves.
+	// If a logout save for this character is still executing on DatabaseTasks, defer login
+	// until the transaction commits so rapid relogins cannot read stale state or dupe items.
+	if (IOLoginData::isPlayerSaving(characterId)) {
+		IOLoginData::waitForPlayerSave(
+		    characterId,
+		    [thisPtr = std::static_pointer_cast<ProtocolGame>(shared_from_this()), characterId, accountId,
+		     operatingSystem]() {
+			    if (thisPtr->getConnection()) {
+				    thisPtr->login(characterId, accountId, operatingSystem);
+			    }
+		    });
+		return;
+	}
+
 	// Enable extended opcode feature for otclient (moved from onRecvFirstMessage)
 	if (operatingSystem >= CLIENTOS_OTCLIENT_LINUX) {
 		isOTC = true;
@@ -226,23 +241,34 @@ void ProtocolGame::login(uint32_t characterId, uint32_t accountId, OperatingSyst
 			return;
 		}
 
-		if (!IOLoginData::loadPlayerById(player, player->getGUID())) {
-			disconnectClient("Your character could not be loaded.");
-			return;
-		}
-
-		player->setOperatingSystem(operatingSystem);
-
-		if (!g_game.placeCreature(player, player->getLoginPosition(), false, false, CONST_ME_TELEPORT)) {
-			if (!g_game.placeCreature(player, player->getTemplePosition(), false, true, CONST_ME_TELEPORT)) {
-				disconnectClient("Temple position is wrong. Contact the administrator.");
+		// Offload the character row SELECT onto the FIFO DatabaseTasks thread so login bursts
+		// never stall the Dispatcher, then resume world placement on the Dispatcher callback.
+		auto self = std::static_pointer_cast<ProtocolGame>(shared_from_this());
+		auto p = this->player;
+		IOLoginData::loadPlayerByIdAsync(p->getGUID(), [self, p, operatingSystem](std::shared_ptr<DBResult> res) {
+			if (!self->getConnection()) {
 				return;
 			}
-		}
+			if (!res || !IOLoginData::loadPlayer(p, std::move(res))) {
+				self->disconnectClient("Your character could not be loaded.");
+				return;
+			}
 
-		player->lastIP = player->getIP();
-		player->lastLoginSaved = std::max(std::chrono::system_clock::now(), player->lastLoginSaved + 1s);
-		acceptPackets = true;
+			p->setOperatingSystem(operatingSystem);
+
+			if (!g_game.placeCreature(p, p->getLoginPosition(), false, false, CONST_ME_TELEPORT)) {
+				if (!g_game.placeCreature(p, p->getTemplePosition(), false, true, CONST_ME_TELEPORT)) {
+					self->disconnectClient("Temple position is wrong. Contact the administrator.");
+					return;
+				}
+			}
+
+			p->lastIP = p->getIP();
+			p->lastLoginSaved = std::max(std::chrono::system_clock::now(), p->lastLoginSaved + 1s);
+			self->acceptPackets = true;
+			tfs::net::insert_protocol_to_autosend(self);
+		});
+		return;
 	} else {
 		if (eventConnect != 0 || !getBoolean(ConfigManager::REPLACE_KICK_ON_LOGIN)) {
 			// Already trying to connect

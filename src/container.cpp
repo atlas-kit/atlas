@@ -158,9 +158,33 @@ void Container::onAddContainerItem(const std::shared_ptr<Item>& item)
 	}
 }
 
+void Container::markDirty()
+{
+	if (dirty) {
+		return;
+	}
+	dirty = true;
+	auto p = getParent();
+	while (p) {
+		if (auto c = std::dynamic_pointer_cast<Container>(p)) {
+			if (c->dirty) {
+				break;
+			}
+			c->dirty = true;
+			p = c->getParent();
+		} else {
+			if (auto pl = std::dynamic_pointer_cast<Player>(p)) {
+				pl->markInventoryDirty();
+			}
+			break;
+		}
+	}
+}
+
 void Container::onUpdateContainerItem(uint32_t index, const std::shared_ptr<Item>& oldItem,
                                       const std::shared_ptr<Item>& newItem)
 {
+	markDirty();
 	SpectatorVec spectators;
 	g_game.map.getSpectators(spectators, getPosition(), false, true, 1, 1, 1, 1);
 
@@ -666,6 +690,7 @@ void Container::postRemoveNotification(const std::shared_ptr<Thing>& thing,
 
 void Container::internalRemoveThing(const std::shared_ptr<Thing>& thing)
 {
+	markDirty();
 	auto cit = std::find(itemList.begin(), itemList.end(), thing);
 	if (cit == itemList.end()) {
 		return;
@@ -675,6 +700,7 @@ void Container::internalRemoveThing(const std::shared_ptr<Thing>& thing)
 
 void Container::internalAddThing(uint32_t, const std::shared_ptr<Thing>& thing)
 {
+	markDirty();
 	const auto& item = thing->asItem();
 	if (!item) {
 		return;

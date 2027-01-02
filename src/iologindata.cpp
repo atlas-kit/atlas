@@ -7,9 +7,124 @@
 
 #include "condition.h"
 #include "configmanager.h"
+#include "databasetasks.h"
 #include "game.h"
+#include "tasks.h"
+
+#include <unordered_map>
+#include <unordered_set>
 
 extern Game g_game;
+extern DatabaseTasks g_databaseTasks;
+extern Dispatcher g_dispatcher;
+
+namespace {
+std::unordered_set<uint32_t> g_savingPlayers;
+std::unordered_map<uint32_t, std::vector<std::function<void()>>> g_saveWaiters;
+
+void appendItemInserts(const std::shared_ptr<const Player>& player, const ItemBlockList& itemList,
+                       const std::string& header, PropWriteStream& propWriteStream,
+                       std::vector<std::string>& outQueries, int32_t startSid = 100)
+{
+	if (itemList.empty()) {
+		return;
+	}
+	Database& db = Database::getInstance();
+	std::vector<std::pair<std::shared_ptr<Container>, int32_t>> containers;
+	containers.reserve(itemList.size());
+	int32_t runningId = startSid;
+	const auto& openContainers = player->getOpenContainers();
+
+	std::string buf;
+	buf.reserve(65536);
+	auto pushRow = [&](const std::string& row) {
+		if (buf.empty()) {
+			buf = header;
+			buf.push_back('(');
+			buf.append(row);
+			buf.push_back(')');
+		} else if (buf.size() + row.size() + 4 > 512 * 1024) {
+			outQueries.push_back(std::move(buf));
+			buf = header;
+			buf.push_back('(');
+			buf.append(row);
+			buf.push_back(')');
+		} else {
+			buf.append(",(");
+			buf.append(row);
+			buf.push_back(')');
+		}
+	};
+
+	for (const auto& it : itemList) {
+		int32_t pid = it.first;
+		const auto& item = it.second;
+		++runningId;
+		if (const auto& container = item->asContainer()) {
+			if (container->getIntAttr(ITEM_ATTRIBUTE_OPENCONTAINER)) {
+				container->setIntAttr(ITEM_ATTRIBUTE_OPENCONTAINER, 0);
+			}
+			if (!openContainers.empty()) {
+				for (auto&& [cid, openContainer] : openContainers | std::views::as_const) {
+					if (openContainer.container == container) {
+						container->setIntAttr(ITEM_ATTRIBUTE_OPENCONTAINER, static_cast<int64_t>(cid) + 1);
+						break;
+					}
+				}
+			}
+			containers.emplace_back(container, runningId);
+		}
+		propWriteStream.clear();
+		item->serializeAttr(propWriteStream);
+		pushRow(std::format("{:d}, {:d}, {:d}, {:d}, {:d}, {:s}", player->getGUID(), pid, runningId,
+		                    item->getID(), item->getSubType(), db.escapeString(propWriteStream.getStream())));
+	}
+
+	for (size_t i = 0; i < containers.size(); ++i) {
+		const auto [container, parentId] = containers[i];
+		for (const auto& item : container->getItemList()) {
+			++runningId;
+			if (const auto& subContainer = item->asContainer()) {
+				containers.emplace_back(subContainer, runningId);
+				if (subContainer->getIntAttr(ITEM_ATTRIBUTE_OPENCONTAINER)) {
+					subContainer->setIntAttr(ITEM_ATTRIBUTE_OPENCONTAINER, 0);
+				}
+				if (!openContainers.empty()) {
+					for (auto&& [cid, openContainer] : openContainers | std::views::as_const) {
+						if (openContainer.container == subContainer) {
+							subContainer->setIntAttr(ITEM_ATTRIBUTE_OPENCONTAINER, cid + 1);
+							break;
+						}
+					}
+				}
+			}
+			propWriteStream.clear();
+			item->serializeAttr(propWriteStream);
+			pushRow(std::format("{:d}, {:d}, {:d}, {:d}, {:d}, {:s}", player->getGUID(), parentId, runningId,
+			                    item->getID(), item->getSubType(), db.escapeString(propWriteStream.getStream())));
+		}
+	}
+	if (!buf.empty()) {
+		outQueries.push_back(std::move(buf));
+	}
+}
+} // namespace
+
+bool IOLoginData::isPlayerSaving(uint32_t guid)
+{
+	return g_savingPlayers.contains(guid);
+}
+
+void IOLoginData::waitForPlayerSave(uint32_t guid, std::function<void()> callback)
+{
+	if (!g_savingPlayers.contains(guid)) {
+		if (callback) {
+			callback();
+		}
+		return;
+	}
+	g_saveWaiters[guid].push_back(std::move(callback));
+}
 
 uint32_t IOLoginData::getAccountIdByPlayerName(const std::string& playerName)
 {
@@ -89,8 +204,23 @@ bool IOLoginData::preloadPlayer(const std::shared_ptr<Player>& player)
 	return true;
 }
 
+void IOLoginData::loadPlayerByIdAsync(uint32_t id, std::function<void(std::shared_ptr<DBResult>)> callback)
+{
+	g_databaseTasks.addWorkTask([id, cb = std::move(callback)](Database& db) mutable {
+		auto res = db.storeQuery(std::format(
+		    "SELECT `id`, `name`, `account_id`, `group_id`, `sex`, `vocation`, `experience`, `level`, `maglevel`, `health`, `healthmax`, `blessings`, `mana`, `manamax`, `manaspent`, `soul`, `lookbody`, `lookfeet`, `lookhead`, `looklegs`, `looktype`, `lookaddons`, `lookmount`, `lookmounthead`, `lookmountbody`, `lookmountlegs`, `lookmountfeet`, `posx`, `posy`, `posz`, `cap`, `lastlogin`, `lastlogout`, `lastip`, `conditions`, `skulltime`, `skull`, `town_id`, `balance`, `offlinetraining_time`, `offlinetraining_skill`, `stamina`, `skill_fist`, `skill_fist_tries`, `skill_club`, `skill_club_tries`, `skill_sword`, `skill_sword_tries`, `skill_axe`, `skill_axe_tries`, `skill_dist`, `skill_dist_tries`, `skill_shielding`, `skill_shielding_tries`, `skill_fishing`, `skill_fishing_tries`, `direction` FROM `players` WHERE `id` = {:d}",
+		    id));
+		g_dispatcher.addTask([res = std::move(res), cb = std::move(cb)]() mutable {
+			if (cb) cb(std::move(res));
+		});
+	});
+}
+
 bool IOLoginData::loadPlayerById(const std::shared_ptr<Player>& player, uint32_t id)
 {
+	if (g_savingPlayers.contains(id)) {
+		g_databaseTasks.flush();
+	}
 	Database& db = Database::getInstance();
 	return loadPlayer(
 	    player,
@@ -383,79 +513,12 @@ bool IOLoginData::loadPlayer(const std::shared_ptr<Player>& player, std::shared_
 		player->onSendContainer(container);
 	}
 
-	// load depot items
-	itemMap.clear();
-
-	if (const auto& depotItemsRes = db.storeQuery(std::format(
-	        "SELECT `pid`, `sid`, `itemtype`, `count`, `attributes` FROM `player_depotitems` WHERE `player_id` = {:d} ORDER BY `sid` DESC",
-	        player->getGUID()))) {
-		loadItems(itemMap, depotItemsRes);
-
-		for (auto&& [item, pid] : itemMap | std::views::reverse | std::views::values | std::views::as_const) {
-			if (pid < 100) {
-				if (const auto& depotChest = player->getDepotChest(pid, true)) {
-					depotChest->internalAddThing(item);
-				}
-			} else {
-				auto it2 = itemMap.find(pid);
-				if (it2 == itemMap.end()) {
-					continue;
-				}
-
-				if (const auto& container = it2->second.first->asContainer()) {
-					container->internalAddThing(item);
-				}
-			}
-		}
-	}
-
-	// load inbox items
-	itemMap.clear();
-
-	if (const auto& inboxItemsRes = db.storeQuery(std::format(
-	        "SELECT `pid`, `sid`, `itemtype`, `count`, `attributes` FROM `player_inboxitems` WHERE `player_id` = {:d} ORDER BY `sid` DESC",
-	        player->getGUID()))) {
-		loadItems(itemMap, inboxItemsRes);
-
-		for (auto&& [item, pid] : itemMap | std::views::reverse | std::views::values | std::views::as_const) {
-			if (pid < 100) {
-				player->getInbox()->internalAddThing(item);
-			} else {
-				auto it2 = itemMap.find(pid);
-				if (it2 == itemMap.end()) {
-					continue;
-				}
-
-				if (const auto& container = it2->second.first->asContainer()) {
-					container->internalAddThing(item);
-				}
-			}
-		}
-	}
-
-	// load store inbox items
-	itemMap.clear();
-
-	if (const auto& storeInboxItemsRes = db.storeQuery(std::format(
-	        "SELECT `pid`, `sid`, `itemtype`, `count`, `attributes` FROM `player_storeinboxitems` WHERE `player_id` = {:d} ORDER BY `sid` DESC",
-	        player->getGUID()))) {
-		loadItems(itemMap, storeInboxItemsRes);
-
-		for (auto&& [item, pid] : itemMap | std::views::reverse | std::views::values | std::views::as_const) {
-			if (pid < 100) {
-				player->getStoreInbox()->internalAddThing(item);
-			} else {
-				auto it2 = itemMap.find(pid);
-				if (it2 == itemMap.end()) {
-					continue;
-				}
-
-				if (const auto& container = it2->second.first->asContainer()) {
-					container->internalAddThing(item);
-				}
-			}
-		}
-	}
+	// Lazy persistence: Depot, Inbox, and StoreInbox are loaded lazily on first access.
+	player->setDepotLoaded(false);
+	player->setInboxLoaded(false);
+	player->setStoreInboxLoaded(false);
+	player->clearInventoryDirty();
+	player->clearStorageDirty();
 
 	// load storage map
 	if (const auto& storageRes = db.storeQuery(
@@ -731,58 +794,78 @@ bool IOLoginData::savePlayer(const std::shared_ptr<Player>& player)
 		return false;
 	}
 
-	// save depot items
-	if (!db.executeQuery(std::format("DELETE FROM `player_depotitems` WHERE `player_id` = {:d}", player->getGUID()))) {
-		return false;
-	}
+	// save depot items (Layer 1: only if lazily loaded and modified)
+	if (player->isDepotLoaded()) {
+		bool anyDepotDirty = false;
+		for (auto&& [depotId, depotChest] : player->getDepotChests()) {
+			if (depotChest->isDirty()) {
+				anyDepotDirty = true;
+				break;
+			}
+		}
+		if (anyDepotDirty) {
+			if (!db.executeQuery(std::format("DELETE FROM `player_depotitems` WHERE `player_id` = {:d}", player->getGUID()))) {
+				return false;
+			}
 
-	DBInsert depotQuery(
-	    "INSERT INTO `player_depotitems` (`player_id`, `pid`, `sid`, `itemtype`, `count`, `attributes`) VALUES ");
-	itemList.clear();
+			DBInsert depotQuery(
+			    "INSERT INTO `player_depotitems` (`player_id`, `pid`, `sid`, `itemtype`, `count`, `attributes`) VALUES ");
+			itemList.clear();
 
-	for (auto&& [depotId, depotChest] : player->getDepotChests()) {
-		for (const auto& item : depotChest->getItemList()) {
-			itemList.emplace_back(depotId, item);
+			for (auto&& [depotId, depotChest] : player->getDepotChests()) {
+				for (const auto& item : depotChest->getItemList()) {
+					itemList.emplace_back(depotId, item);
+				}
+			}
+
+			if (!saveItems(player, itemList, depotQuery, propWriteStream)) {
+				return false;
+			}
+			for (auto&& [depotId, depotChest] : player->getDepotChests()) {
+				depotChest->clearDirty();
+			}
 		}
 	}
 
-	if (!saveItems(player, itemList, depotQuery, propWriteStream)) {
-		return false;
+	// save inbox items (Layer 1: only if lazily loaded and modified)
+	if (player->isInboxLoaded() && player->getInbox()->isDirty()) {
+		if (!db.executeQuery(std::format("DELETE FROM `player_inboxitems` WHERE `player_id` = {:d}", player->getGUID()))) {
+			return false;
+		}
+
+		DBInsert inboxQuery(
+		    "INSERT INTO `player_inboxitems` (`player_id`, `pid`, `sid`, `itemtype`, `count`, `attributes`) VALUES ");
+		itemList.clear();
+
+		for (const auto& item : player->getInbox()->getItemList()) {
+			itemList.emplace_back(0, item);
+		}
+
+		if (!saveItems(player, itemList, inboxQuery, propWriteStream)) {
+			return false;
+		}
+		player->getInbox()->clearDirty();
 	}
 
-	// save inbox items
-	if (!db.executeQuery(std::format("DELETE FROM `player_inboxitems` WHERE `player_id` = {:d}", player->getGUID()))) {
-		return false;
-	}
+	// save store inbox items (Layer 1: only if lazily loaded and modified)
+	if (player->isStoreInboxLoaded() && player->getStoreInbox()->isDirty()) {
+		if (!db.executeQuery(
+		        std::format("DELETE FROM `player_storeinboxitems` WHERE `player_id` = {:d}", player->getGUID()))) {
+			return false;
+		}
 
-	DBInsert inboxQuery(
-	    "INSERT INTO `player_inboxitems` (`player_id`, `pid`, `sid`, `itemtype`, `count`, `attributes`) VALUES ");
-	itemList.clear();
+		DBInsert storeInboxQuery(
+		    "INSERT INTO `player_storeinboxitems` (`player_id`, `pid`, `sid`, `itemtype`, `count`, `attributes`) VALUES ");
+		itemList.clear();
 
-	for (const auto& item : player->getInbox()->getItemList()) {
-		itemList.emplace_back(0, item);
-	}
+		for (const auto& item : player->getStoreInbox()->getItemList()) {
+			itemList.emplace_back(0, item);
+		}
 
-	if (!saveItems(player, itemList, inboxQuery, propWriteStream)) {
-		return false;
-	}
-
-	// save store inbox items
-	if (!db.executeQuery(
-	        std::format("DELETE FROM `player_storeinboxitems` WHERE `player_id` = {:d}", player->getGUID()))) {
-		return false;
-	}
-
-	DBInsert storeInboxQuery(
-	    "INSERT INTO `player_storeinboxitems` (`player_id`, `pid`, `sid`, `itemtype`, `count`, `attributes`) VALUES ");
-	itemList.clear();
-
-	for (const auto& item : player->getStoreInbox()->getItemList()) {
-		itemList.emplace_back(0, item);
-	}
-
-	if (!saveItems(player, itemList, storeInboxQuery, propWriteStream)) {
-		return false;
+		if (!saveItems(player, itemList, storeInboxQuery, propWriteStream)) {
+			return false;
+		}
+		player->getStoreInbox()->clearDirty();
 	}
 
 	if (!db.executeQuery(std::format("DELETE FROM `player_storage` WHERE `player_id` = {:d}", player->getGUID()))) {
@@ -803,6 +886,349 @@ bool IOLoginData::savePlayer(const std::shared_ptr<Player>& player)
 
 	// End the transaction
 	return transaction.commit();
+}
+
+void IOLoginData::loadDepotItems(const std::shared_ptr<Player>& player)
+{
+	if (!player || player->isDepotLoaded()) {
+		return;
+	}
+	player->setDepotLoaded(true);
+	if (g_savingPlayers.contains(player->getGUID())) {
+		g_databaseTasks.flush();
+	}
+	Database& db = Database::getInstance();
+	ItemMap itemMap;
+	if (const auto& depotItemsRes = db.storeQuery(std::format(
+	        "SELECT `pid`, `sid`, `itemtype`, `count`, `attributes` FROM `player_depotitems` WHERE `player_id` = {:d} ORDER BY `sid` DESC",
+	        player->getGUID()))) {
+		loadItems(itemMap, depotItemsRes);
+		for (auto&& [item, pid] : itemMap | std::views::reverse | std::views::values | std::views::as_const) {
+			if (pid < 100) {
+				if (const auto& depotChest = player->getDepotChest(pid, true)) {
+					depotChest->internalAddThing(item);
+				}
+			} else {
+				auto it2 = itemMap.find(pid);
+				if (it2 == itemMap.end()) {
+					continue;
+				}
+				if (const auto& container = it2->second.first->asContainer()) {
+					container->internalAddThing(item);
+				}
+			}
+		}
+	}
+	for (auto&& [depotId, depotChest] : player->getDepotChests()) {
+		depotChest->clearDirty();
+	}
+}
+
+void IOLoginData::loadInboxItems(const std::shared_ptr<Player>& player)
+{
+	if (!player || player->isInboxLoaded()) {
+		return;
+	}
+	player->setInboxLoaded(true);
+	if (g_savingPlayers.contains(player->getGUID())) {
+		g_databaseTasks.flush();
+	}
+	Database& db = Database::getInstance();
+	ItemMap itemMap;
+	if (const auto& inboxItemsRes = db.storeQuery(std::format(
+	        "SELECT `pid`, `sid`, `itemtype`, `count`, `attributes` FROM `player_inboxitems` WHERE `player_id` = {:d} ORDER BY `sid` DESC",
+	        player->getGUID()))) {
+		loadItems(itemMap, inboxItemsRes);
+		for (auto&& [item, pid] : itemMap | std::views::reverse | std::views::values | std::views::as_const) {
+			if (pid < 100) {
+				player->getInbox()->internalAddThing(item);
+			} else {
+				auto it2 = itemMap.find(pid);
+				if (it2 == itemMap.end()) {
+					continue;
+				}
+				if (const auto& container = it2->second.first->asContainer()) {
+					container->internalAddThing(item);
+				}
+			}
+		}
+	}
+	player->getInbox()->clearDirty();
+}
+
+void IOLoginData::loadStoreInboxItems(const std::shared_ptr<Player>& player)
+{
+	if (!player || player->isStoreInboxLoaded()) {
+		return;
+	}
+	player->setStoreInboxLoaded(true);
+	if (g_savingPlayers.contains(player->getGUID())) {
+		g_databaseTasks.flush();
+	}
+	Database& db = Database::getInstance();
+	ItemMap itemMap;
+	if (const auto& storeInboxItemsRes = db.storeQuery(std::format(
+	        "SELECT `pid`, `sid`, `itemtype`, `count`, `attributes` FROM `player_storeinboxitems` WHERE `player_id` = {:d} ORDER BY `sid` DESC",
+	        player->getGUID()))) {
+		loadItems(itemMap, storeInboxItemsRes);
+		for (auto&& [item, pid] : itemMap | std::views::reverse | std::views::values | std::views::as_const) {
+			if (pid < 100) {
+				player->getStoreInbox()->internalAddThing(item);
+			} else {
+				auto it2 = itemMap.find(pid);
+				if (it2 == itemMap.end()) {
+					continue;
+				}
+				if (const auto& container = it2->second.first->asContainer()) {
+					container->internalAddThing(item);
+				}
+			}
+		}
+	}
+	player->getStoreInbox()->clearDirty();
+}
+
+bool IOLoginData::savePlayerAsync(const std::shared_ptr<Player>& player)
+{
+	if (!player) {
+		return false;
+	}
+	if (player->isDead()) {
+		player->changeHealth(1);
+	}
+	const uint32_t guid = player->getGUID();
+	Database& db = Database::getInstance();
+
+	PropWriteStream propWriteStream;
+	for (const auto& condition : player->conditions) {
+		if (condition->isPersistent()) {
+			condition->serialize(propWriteStream);
+			propWriteStream.write<uint8_t>(CONDITIONATTR_END);
+		}
+	}
+
+	std::ostringstream query;
+	query << "UPDATE `players` SET ";
+	query << "`level` = " << player->level << ',';
+	query << "`group_id` = " << player->group->id << ',';
+	query << "`vocation` = " << player->getVocationId() << ',';
+	query << "`health` = " << player->health << ',';
+	query << "`healthmax` = " << player->healthMax << ',';
+	query << "`experience` = " << player->experience << ',';
+	query << "`lookbody` = " << static_cast<uint32_t>(player->defaultOutfit.lookBody) << ',';
+	query << "`lookfeet` = " << static_cast<uint32_t>(player->defaultOutfit.lookFeet) << ',';
+	query << "`lookhead` = " << static_cast<uint32_t>(player->defaultOutfit.lookHead) << ',';
+	query << "`looklegs` = " << static_cast<uint32_t>(player->defaultOutfit.lookLegs) << ',';
+	query << "`looktype` = " << player->defaultOutfit.lookType << ',';
+	query << "`lookaddons` = " << static_cast<uint32_t>(player->defaultOutfit.lookAddons) << ',';
+	query << "`lookmount` = " << player->defaultOutfit.lookMount << ',';
+	query << "`lookmounthead` = " << static_cast<uint32_t>(player->defaultOutfit.lookMountHead) << ',';
+	query << "`lookmountbody` = " << static_cast<uint32_t>(player->defaultOutfit.lookMountBody) << ',';
+	query << "`lookmountlegs` = " << static_cast<uint32_t>(player->defaultOutfit.lookMountLegs) << ',';
+	query << "`lookmountfeet` = " << static_cast<uint32_t>(player->defaultOutfit.lookMountFeet) << ',';
+	query << "`maglevel` = " << player->magLevel << ',';
+	query << "`mana` = " << player->mana << ',';
+	query << "`manamax` = " << player->manaMax << ',';
+	query << "`manaspent` = " << player->manaSpent << ',';
+	query << "`soul` = " << static_cast<uint16_t>(player->soul) << ',';
+	query << "`town_id` = " << player->town->id << ',';
+
+	const Position& loginPosition = player->getLoginPosition();
+	query << "`posx` = " << loginPosition.getX() << ',';
+	query << "`posy` = " << loginPosition.getY() << ',';
+	query << "`posz` = " << loginPosition.getZ() << ',';
+	query << "`cap` = " << (player->capacity / 100) << ',';
+	query << "`sex` = " << static_cast<uint16_t>(player->sex) << ',';
+	if (player->lastLoginSaved != std::chrono::system_clock::time_point{}) {
+		query << "`lastlogin` = "
+		      << duration_cast<std::chrono::seconds>(player->lastLoginSaved.time_since_epoch()).count() << ',';
+	}
+	if (!player->lastIP.is_unspecified()) {
+		query << "`lastip` = INET6_ATON('" << player->lastIP.to_string() << "'),";
+	}
+	query << "`conditions` = " << db.escapeString(propWriteStream.getStream()) << ',';
+	if (g_game.getWorldType() != WORLD_TYPE_PVP_ENFORCED) {
+		auto skullTime = std::chrono::seconds::zero();
+		if (player->skullTicks > std::chrono::seconds::zero()) {
+			skullTime = duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch() +
+			                                                player->skullTicks);
+		}
+		query << "`skulltime` = " << skullTime.count() << ',';
+		Skulls_t skull = SKULL_NONE;
+		if (player->getSkull() == SKULL_RED) skull = SKULL_RED;
+		else if (player->getSkull() == SKULL_BLACK) skull = SKULL_BLACK;
+		query << "`skull` = " << static_cast<int64_t>(skull) << ',';
+	}
+	query << "`lastlogout` = "
+	      << duration_cast<std::chrono::seconds>(player->getLastLogout().time_since_epoch()).count() << ',';
+	query << "`balance` = " << player->bankBalance << ',';
+	query << "`offlinetraining_time` = "
+	      << duration_cast<std::chrono::seconds>(player->getOfflineTrainingTime()).count() << ',';
+	query << "`offlinetraining_skill` = " << player->getOfflineTrainingSkill() << ',';
+	query << "`stamina` = " << player->getStaminaMinutes() << ',';
+	query << "`skill_fist` = " << player->skills[SKILL_FIST].level << ',';
+	query << "`skill_fist_tries` = " << player->skills[SKILL_FIST].tries << ',';
+	query << "`skill_club` = " << player->skills[SKILL_CLUB].level << ',';
+	query << "`skill_club_tries` = " << player->skills[SKILL_CLUB].tries << ',';
+	query << "`skill_sword` = " << player->skills[SKILL_SWORD].level << ',';
+	query << "`skill_sword_tries` = " << player->skills[SKILL_SWORD].tries << ',';
+	query << "`skill_axe` = " << player->skills[SKILL_AXE].level << ',';
+	query << "`skill_axe_tries` = " << player->skills[SKILL_AXE].tries << ',';
+	query << "`skill_dist` = " << player->skills[SKILL_DISTANCE].level << ',';
+	query << "`skill_dist_tries` = " << player->skills[SKILL_DISTANCE].tries << ',';
+	query << "`skill_shielding` = " << player->skills[SKILL_SHIELD].level << ',';
+	query << "`skill_shielding_tries` = " << player->skills[SKILL_SHIELD].tries << ',';
+	query << "`skill_fishing` = " << player->skills[SKILL_FISHING].level << ',';
+	query << "`skill_fishing_tries` = " << player->skills[SKILL_FISHING].tries << ',';
+	query << "`direction` = " << static_cast<uint16_t>(player->getDirection()) << ',';
+	if (!player->isOffline()) {
+		query << "`onlinetime` = `onlinetime` + "
+		      << duration_cast<std::chrono::seconds>(std::chrono::system_clock::now() - player->lastLoginSaved).count()
+		      << ',';
+	}
+	query << "`blessings` = " << player->blessings.to_ulong();
+	query << " WHERE `id` = " << guid << " AND `save` = 1";
+
+	// Build immutable SQL snapshot (zero live Item/Player pointers leave Dispatcher)
+	std::vector<std::string> queries;
+	queries.reserve(16);
+	queries.push_back(query.str());
+
+	queries.push_back(std::format("DELETE FROM `player_spells` WHERE `player_id` = {:d}", guid));
+	if (!player->learnedInstantSpellList.empty()) {
+		std::string sp = "INSERT INTO `player_spells` (`player_id`, `name`) VALUES ";
+		bool first = true;
+		for (const std::string& spellName : player->learnedInstantSpellList) {
+			if (!first) sp.push_back(',');
+			first = false;
+			sp.append(std::format("({:d}, {:s})", guid, db.escapeString(spellName)));
+		}
+		queries.push_back(std::move(sp));
+	}
+
+	// Equipped inventory (Item 2: only write when inventoryDirty)
+	ItemBlockList itemList;
+	if (player->isInventoryDirty()) {
+		queries.push_back(std::format("DELETE FROM `player_items` WHERE `player_id` = {:d}", guid));
+		for (int32_t slotId = CONST_SLOT_FIRST; slotId <= CONST_SLOT_LAST; ++slotId) {
+			if (const auto& item = player->inventory[slotId]) {
+				itemList.emplace_back(slotId, item);
+			}
+		}
+		appendItemInserts(player, itemList,
+		                  "INSERT INTO `player_items` (`player_id`, `pid`, `sid`, `itemtype`, `count`, `attributes`) VALUES ",
+		                  propWriteStream, queries);
+		player->clearInventoryDirty();
+	}
+
+	// Depot (Item 3: granular per-depotId dirty save using disjoint sid ranges [depotId*1M .. (depotId+1)*1M))
+	if (player->isDepotLoaded()) {
+		for (auto&& [depotId, depotChest] : player->getDepotChests()) {
+			if (!depotChest->isDirty()) {
+				continue;
+			}
+			const int32_t sidStart = static_cast<int32_t>(depotId) * 1000000;
+			const int32_t sidEnd = sidStart + 1000000;
+			if (depotId == 1) {
+				queries.push_back(std::format(
+				    "DELETE FROM `player_depotitems` WHERE `player_id` = {:d} AND ((`sid` >= {:d} AND `sid` < {:d}) OR `sid` < 1000000)",
+				    guid, sidStart, sidEnd));
+			} else {
+				queries.push_back(std::format(
+				    "DELETE FROM `player_depotitems` WHERE `player_id` = {:d} AND `sid` >= {:d} AND `sid` < {:d}",
+				    guid, sidStart, sidEnd));
+			}
+			itemList.clear();
+			for (const auto& item : depotChest->getItemList()) {
+				itemList.emplace_back(depotId, item);
+			}
+			depotChest->clearDirty();
+			appendItemInserts(player, itemList,
+			                  "INSERT INTO `player_depotitems` (`player_id`, `pid`, `sid`, `itemtype`, `count`, `attributes`) VALUES ",
+			                  propWriteStream, queries, sidStart);
+		}
+	}
+
+	// Inbox (Layer 1: only if loaded & dirty)
+	if (player->isInboxLoaded() && player->getInbox()->isDirty()) {
+		queries.push_back(std::format("DELETE FROM `player_inboxitems` WHERE `player_id` = {:d}", guid));
+		itemList.clear();
+		for (const auto& item : player->getInbox()->getItemList()) {
+			itemList.emplace_back(0, item);
+		}
+		player->getInbox()->clearDirty();
+		appendItemInserts(player, itemList,
+		                  "INSERT INTO `player_inboxitems` (`player_id`, `pid`, `sid`, `itemtype`, `count`, `attributes`) VALUES ",
+		                  propWriteStream, queries);
+	}
+
+	// StoreInbox (Layer 1: only if loaded & dirty)
+	if (player->isStoreInboxLoaded() && player->getStoreInbox()->isDirty()) {
+		queries.push_back(std::format("DELETE FROM `player_storeinboxitems` WHERE `player_id` = {:d}", guid));
+		itemList.clear();
+		for (const auto& item : player->getStoreInbox()->getItemList()) {
+			itemList.emplace_back(0, item);
+		}
+		player->getStoreInbox()->clearDirty();
+		appendItemInserts(player, itemList,
+		                  "INSERT INTO `player_storeinboxitems` (`player_id`, `pid`, `sid`, `itemtype`, `count`, `attributes`) VALUES ",
+		                  propWriteStream, queries);
+	}
+
+	// Storage map (Item 2: delta DELETE + UPSERT only for changed/deleted keys)
+	const auto& delKeys = player->getDeletedStorageKeys();
+	if (!delKeys.empty()) {
+		std::string delQ = std::format("DELETE FROM `player_storage` WHERE `player_id` = {:d} AND `key` IN (", guid);
+		bool first = true;
+		for (uint32_t k : delKeys) {
+			if (!first) delQ.push_back(',');
+			first = false;
+			delQ.append(std::to_string(k));
+		}
+		delQ.push_back(')');
+		queries.push_back(std::move(delQ));
+	}
+	const auto& dirtyKeys = player->getDirtyStorageKeys();
+	if (!dirtyKeys.empty()) {
+		const auto& smap = player->getStorageMap();
+		std::string st;
+		const std::string hdr = "INSERT INTO `player_storage` (`player_id`, `key`, `value`) VALUES ";
+		for (uint32_t k : dirtyKeys) {
+			auto it = smap.find(k);
+			if (it == smap.end()) continue;
+			const auto row = std::format("({:d}, {:d}, {:d})", guid, k, it->second);
+			if (st.empty()) {
+				st = hdr + row;
+			} else if (st.size() + row.size() + 64 > 512 * 1024) {
+				st.append(" ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+				queries.push_back(std::move(st));
+				st = hdr + row;
+			} else {
+				st.push_back(',');
+				st.append(row);
+			}
+		}
+		if (!st.empty()) {
+			st.append(" ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+			queries.push_back(std::move(st));
+		}
+	}
+	player->clearStorageDirty();
+
+	// Register per-player_id anti-dupe barrier before dispatching to DatabaseTasks
+	g_savingPlayers.insert(guid);
+	g_databaseTasks.addTransactionTask(std::move(queries), [guid](bool) {
+		g_savingPlayers.erase(guid);
+		auto it = g_saveWaiters.find(guid);
+		if (it != g_saveWaiters.end()) {
+			auto waiters = std::move(it->second);
+			g_saveWaiters.erase(it);
+			for (auto& cb : waiters) {
+				if (cb) cb();
+			}
+		}
+	});
+	return true;
 }
 
 std::string IOLoginData::getNameByGuid(uint32_t guid)
