@@ -152,6 +152,14 @@ void ProtocolGame::release()
 	Protocol::release();
 }
 
+namespace {
+
+// Characters currently performing an asynchronous login SELECT on DatabaseTasks.
+// Accessed exclusively on the Dispatcher thread to prevent concurrent duplicate logins.
+std::unordered_set<uint32_t> g_loadingPlayers;
+
+} // namespace
+
 void ProtocolGame::login(uint32_t characterId, uint32_t accountId, OperatingSystem_t operatingSystem)
 {
 	// dispatcher thread
@@ -241,16 +249,61 @@ void ProtocolGame::login(uint32_t characterId, uint32_t accountId, OperatingSyst
 			return;
 		}
 
+		// Reserve characterId while the asynchronous SELECT is in flight so two concurrent
+		// logins for the same character cannot both pass admission and create duplicate copies.
+		if (!getBoolean(ConfigManager::ALLOW_CLONES) && !g_loadingPlayers.insert(characterId).second) {
+			disconnectClient("You are already logged in.");
+			return;
+		}
+
 		// Offload the character row SELECT onto the FIFO DatabaseTasks thread so login bursts
 		// never stall the Dispatcher, then resume world placement on the Dispatcher callback.
 		auto self = std::static_pointer_cast<ProtocolGame>(shared_from_this());
 		auto p = this->player;
-		IOLoginData::loadPlayerByIdAsync(p->getGUID(), [self, p, operatingSystem](std::shared_ptr<DBResult> res) {
-			if (!self->getConnection()) {
+		IOLoginData::loadPlayerByIdAsync(p->getGUID(), [self, p, characterId, operatingSystem](std::shared_ptr<DBResult> res) {
+			struct LoadingGuard
+			{
+				uint32_t id;
+				~LoadingGuard() { g_loadingPlayers.erase(id); }
+			} loadingGuard{characterId};
+
+			// Abort if the connection closed or release() detached this login while loading.
+			if (!self->getConnection() || self->isConnectionExpired() || self->player != p) {
 				return;
 			}
 			if (!res || !IOLoginData::loadPlayer(p, std::move(res))) {
 				self->disconnectClient("Your character could not be loaded.");
+				return;
+			}
+
+			// Re-verify admission conditions on the Dispatcher immediately before world placement
+			// so server state, account exclusivity, and player capacity cannot be bypassed during async I/O.
+			if (g_game.getGameState() == GAME_STATE_CLOSING && !p->hasFlag(PlayerFlag_CanAlwaysLogin)) {
+				self->disconnectClient("The game is just going down.\nPlease try again later.");
+				return;
+			}
+			if (g_game.getGameState() == GAME_STATE_CLOSED && !p->hasFlag(PlayerFlag_CanAlwaysLogin)) {
+				self->disconnectClient("Server is currently closed.\nPlease try again later.");
+				return;
+			}
+			if (!getBoolean(ConfigManager::ALLOW_CLONES) && g_game.getPlayerByGUID(characterId)) {
+				self->disconnectClient("You are already logged in.");
+				return;
+			}
+			if (getBoolean(ConfigManager::ONE_PLAYER_ON_ACCOUNT) && p->getAccountType() < ACCOUNT_TYPE_GAMEMASTER &&
+			    g_game.getPlayerByAccount(p->getAccount())) {
+				self->disconnectClient("You may only login with one character\nof your account at the same time.");
+				return;
+			}
+			if (std::size_t currentSlot = clientLogin(*p)) {
+				auto retryTime = getWaitTime(currentSlot);
+				auto output = tfs::net::make_output_message();
+				output->addByte(0x16);
+				output->addString(
+				    std::format("Too many players online.\nYou are at place {:d} on the waiting list.", currentSlot));
+				output->addByte(retryTime.count());
+				self->send(output);
+				self->disconnect();
 				return;
 			}
 
@@ -261,6 +314,13 @@ void ProtocolGame::login(uint32_t characterId, uint32_t accountId, OperatingSyst
 					self->disconnectClient("Temple position is wrong. Contact the administrator.");
 					return;
 				}
+			}
+
+			// Re-read bank balance after world placement (once online, market credits apply in-memory)
+			// so any offline market sale or refund committed during the async SELECT is never overwritten.
+			if (const auto& balRes = Database::getInstance().storeQuery(
+			        std::format("SELECT `balance` FROM `players` WHERE `id` = {:d}", characterId))) {
+				p->setBankBalance(balRes->getNumber<uint64_t>("balance"));
 			}
 
 			p->lastIP = p->getIP();

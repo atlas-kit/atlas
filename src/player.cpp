@@ -645,7 +645,9 @@ void Player::setStorageValue(uint32_t key, std::optional<int32_t> value, bool is
 
 	Creature::setStorageValue(key, value, isSpawn);
 	if (!isSpawn) {
-		if (value.has_value()) {
+		// Inspect the final storageMap state after Creature::setStorageValue so any
+		// re-entrant callback that mutated the same key is faithfully persisted.
+		if (getStorageMap().contains(key)) {
 			dirtyStorageKeys.insert(key);
 			deletedStorageKeys.erase(key);
 		} else {

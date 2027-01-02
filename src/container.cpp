@@ -160,16 +160,12 @@ void Container::onAddContainerItem(const std::shared_ptr<Item>& item)
 
 void Container::markDirty()
 {
-	if (dirty) {
-		return;
-	}
+	// Always propagate to the persistence root (DepotChest / Inbox / StoreInbox / Player)
+	// even if an intermediate nested container was already marked dirty earlier.
 	dirty = true;
 	auto p = getParent();
 	while (p) {
 		if (auto c = std::dynamic_pointer_cast<Container>(p)) {
-			if (c->dirty) {
-				break;
-			}
 			c->dirty = true;
 			p = c->getParent();
 		} else {
@@ -481,6 +477,7 @@ void Container::addThing(int32_t index, const std::shared_ptr<Thing>& thing)
 	itemList.push_front(item);
 	updateItemWeight(item->getWeight());
 	ammoCount += item->getItemCount();
+	markDirty();
 
 	// send change to client
 	if (hasParent()) {
@@ -493,6 +490,7 @@ void Container::addItemBack(const std::shared_ptr<Item>& item)
 	addItem(item);
 	updateItemWeight(item->getWeight());
 	ammoCount += item->getItemCount();
+	markDirty();
 
 	// send change to client
 	if (hasParent()) {
@@ -519,6 +517,7 @@ void Container::updateThing(const std::shared_ptr<Thing>& thing, uint16_t itemId
 	item->setID(itemId);
 	item->setSubType(count);
 	updateItemWeight(-oldWeight + item->getWeight());
+	markDirty();
 
 	// send change to client
 	if (hasParent()) {
@@ -549,6 +548,7 @@ void Container::replaceThing(uint32_t index, const std::shared_ptr<Thing>& thing
 	updateItemWeight(-static_cast<int32_t>(replacedItem->getWeight()) + item->getWeight());
 
 	ammoCount += item->getItemCount();
+	markDirty();
 
 	// send change to client
 	if (hasParent()) {
@@ -582,6 +582,7 @@ void Container::removeThing(const std::shared_ptr<Thing>& thing, uint32_t count)
 
 		item->setItemCount(newCount);
 		updateItemWeight(-oldWeight + item->getWeight());
+		markDirty();
 
 		// send change to client
 		if (hasParent()) {
@@ -591,6 +592,7 @@ void Container::removeThing(const std::shared_ptr<Thing>& thing, uint32_t count)
 		updateItemWeight(-static_cast<int32_t>(item->getWeight()));
 
 		ammoCount -= item->getItemCount();
+		markDirty();
 
 		// send change to client
 		if (hasParent()) {

@@ -208,9 +208,13 @@ public:
 	bool isInboxLoaded() const { return inboxLoaded; }
 	bool isStoreInboxLoaded() const { return storeInboxLoaded; }
 	bool isInventoryDirty() const { return inventoryDirty; }
+	bool isSaveEnabled() const { return saveEnabled; }
+	bool needsDepotMigration() const { return depotNeedsFullMigration; }
 	void setDepotLoaded(bool v) { depotLoaded = v; }
 	void setInboxLoaded(bool v) { inboxLoaded = v; }
 	void setStoreInboxLoaded(bool v) { storeInboxLoaded = v; }
+	void setSaveEnabled(bool v) { saveEnabled = v; }
+	void setDepotNeedsFullMigration(bool v) { depotNeedsFullMigration = v; }
 	void markInventoryDirty() { inventoryDirty = true; }
 	void clearInventoryDirty() { inventoryDirty = false; }
 	const auto& getDirtyStorageKeys() const { return dirtyStorageKeys; }
@@ -1376,6 +1380,8 @@ private:
 	bool inboxLoaded = false;
 	bool storeInboxLoaded = false;
 	bool inventoryDirty = false;
+	bool saveEnabled = true;
+	bool depotNeedsFullMigration = false;
 	std::unordered_set<uint32_t> dirtyStorageKeys;
 	std::unordered_set<uint32_t> deletedStorageKeys;
 	std::weak_ptr<Item> tradeItem;

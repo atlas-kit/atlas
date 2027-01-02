@@ -21,32 +21,44 @@ void DatabaseTasks::start()
 void DatabaseTasks::threadMain()
 {
 	std::unique_lock<std::mutex> taskLockUnique(taskLock, std::defer_lock);
-	while (getState() != THREAD_STATE_TERMINATED) {
+	while (true) {
 		taskLockUnique.lock();
-		if (tasks.empty()) {
+		while (tasks.empty() && getState() != THREAD_STATE_TERMINATED) {
 			taskSignal.wait(taskLockUnique);
 		}
 
-		if (!tasks.empty()) {
-			if (!tasks.front().batchQueries.empty()) {
-				const size_t maxGroup = static_cast<size_t>(std::max<int32_t>(1, getNumber(ConfigManager::DATABASE_GROUP_COMMIT_SIZE)));
-				std::vector<DatabaseTask> group;
-				group.reserve(maxGroup);
-				while (!tasks.empty() && !tasks.front().batchQueries.empty() && group.size() < maxGroup) {
-					group.push_back(std::move(tasks.front()));
-					tasks.pop_front();
-				}
-				taskLockUnique.unlock();
-				runGroup(group);
-			} else {
-				DatabaseTask task = std::move(tasks.front());
-				tasks.pop_front();
-				taskLockUnique.unlock();
-				runTask(task);
-			}
-		} else {
+		if (tasks.empty()) {
+			workerBusy = false;
+			flushSignal.notify_all();
 			taskLockUnique.unlock();
+			break;
 		}
+
+		workerBusy = true;
+		if (!tasks.front().batchQueries.empty()) {
+			const size_t maxGroup =
+			    static_cast<size_t>(std::max<int32_t>(1, getNumber(ConfigManager::DATABASE_GROUP_COMMIT_SIZE)));
+			std::vector<DatabaseTask> group;
+			group.reserve(maxGroup);
+			while (!tasks.empty() && !tasks.front().batchQueries.empty() && group.size() < maxGroup) {
+				group.push_back(std::move(tasks.front()));
+				tasks.pop_front();
+			}
+			taskLockUnique.unlock();
+			runGroup(group);
+		} else {
+			DatabaseTask task = std::move(tasks.front());
+			tasks.pop_front();
+			taskLockUnique.unlock();
+			runTask(task);
+		}
+
+		taskLockUnique.lock();
+		workerBusy = false;
+		if (tasks.empty()) {
+			flushSignal.notify_all();
+		}
+		taskLockUnique.unlock();
 	}
 }
 
@@ -103,7 +115,7 @@ void DatabaseTasks::runGroup(const std::vector<DatabaseTask>& group)
 		runTask(group[0]);
 		return;
 	}
-	bool ok = db.executeQuery("BEGIN");
+	bool ok = db.beginTransaction();
 	if (ok) {
 		for (const auto& task : group) {
 			for (const auto& q : task.batchQueries) {
@@ -117,9 +129,9 @@ void DatabaseTasks::runGroup(const std::vector<DatabaseTask>& group)
 			}
 		}
 		if (ok) {
-			ok = db.executeQuery("COMMIT");
+			ok = db.commit();
 		} else {
-			db.executeQuery("ROLLBACK");
+			db.rollback();
 		}
 	}
 	if (ok) {
@@ -143,7 +155,7 @@ void DatabaseTasks::runTask(const DatabaseTask& task)
 		return;
 	}
 	if (!task.batchQueries.empty()) {
-		bool ok = db.executeQuery("BEGIN");
+		bool ok = db.beginTransaction();
 		if (ok) {
 			for (const auto& q : task.batchQueries) {
 				if (!db.executeQuery(q)) {
@@ -152,9 +164,9 @@ void DatabaseTasks::runTask(const DatabaseTask& task)
 				}
 			}
 			if (ok) {
-				ok = db.executeQuery("COMMIT");
+				ok = db.commit();
 			} else {
-				db.executeQuery("ROLLBACK");
+				db.rollback();
 			}
 		}
 		if (task.batchCallback) {
@@ -180,6 +192,12 @@ void DatabaseTasks::runTask(const DatabaseTask& task)
 void DatabaseTasks::flush()
 {
 	std::unique_lock<std::mutex> guard{taskLock};
+	if (getState() == THREAD_STATE_RUNNING) {
+		taskSignal.notify_one();
+		flushSignal.wait(guard, [this]() { return tasks.empty() && !workerBusy; });
+		return;
+	}
+	// Worker is not running: drain synchronously on the calling thread.
 	while (!tasks.empty()) {
 		auto task = std::move(tasks.front());
 		tasks.pop_front();
@@ -191,9 +209,12 @@ void DatabaseTasks::flush()
 
 void DatabaseTasks::shutdown()
 {
-	taskLock.lock();
-	setState(THREAD_STATE_TERMINATED);
-	taskLock.unlock();
+	// Wait for the single worker thread to drain all queued tasks in FIFO order
+	// before terminating, avoiding concurrent access to `db`.
 	flush();
+	{
+		std::lock_guard<std::mutex> guard{taskLock};
+		setState(THREAD_STATE_TERMINATED);
+	}
 	taskSignal.notify_one();
 }

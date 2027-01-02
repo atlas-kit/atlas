@@ -15,6 +15,7 @@ namespace {
 
 std::array<std::string, ConfigManager::LAST_STRING_CONFIG> string = {};
 std::array<int32_t, ConfigManager::LAST_INTEGER_CONFIG> integer = {};
+std::atomic<int32_t> atomicDatabaseGroupCommitSize{24};
 std::array<bool, ConfigManager::LAST_BOOLEAN_CONFIG> boolean = {};
 
 using ExperienceStages = std::vector<std::tuple<uint32_t, uint32_t, float>>;
@@ -274,7 +275,9 @@ bool ConfigManager::load()
 	integer[CHECK_EXPIRED_MARKET_OFFERS_EACH_MINUTES] = getGlobalNumber(L, "checkExpiredMarketOffersEachMinutes", 60);
 	integer[MAX_MARKET_OFFERS_AT_A_TIME_PER_PLAYER] = getGlobalNumber(L, "maxMarketOffersAtATimePerPlayer", 100);
 	integer[MAX_PACKETS_PER_SECOND] = getGlobalNumber(L, "maxPacketsPerSecond", 25);
-	integer[DATABASE_GROUP_COMMIT_SIZE] = std::max<int32_t>(1, getGlobalNumber(L, "databaseGroupCommitSize", 24));
+	const int32_t groupCommitSize = std::max<int32_t>(1, getGlobalNumber(L, "databaseGroupCommitSize", 24));
+	integer[DATABASE_GROUP_COMMIT_SIZE] = groupCommitSize;
+	atomicDatabaseGroupCommitSize.store(groupCommitSize, std::memory_order_relaxed);
 	integer[SERVER_SAVE_NOTIFY_DURATION] = getGlobalNumber(L, "serverSaveNotifyDuration", 5);
 	integer[YELL_MINIMUM_LEVEL] = getGlobalNumber(L, "yellMinimumLevel", 2);
 	integer[MINIMUM_LEVEL_TO_SEND_PRIVATE] = getGlobalNumber(L, "minimumLevelToSendPrivate", 1);
@@ -316,6 +319,9 @@ const std::string& ConfigManager::getString(string_config_t what)
 
 int32_t ConfigManager::getNumber(integer_config_t what)
 {
+	if (what == DATABASE_GROUP_COMMIT_SIZE) {
+		return atomicDatabaseGroupCommitSize.load(std::memory_order_relaxed);
+	}
 	if (what >= LAST_INTEGER_CONFIG) {
 		std::cout << "[Warning - ConfigManager::getNumber] Accessing invalid index: " << what << std::endl;
 		return 0;
@@ -364,6 +370,10 @@ bool ConfigManager::setNumber(integer_config_t what, int32_t value)
 		return false;
 	}
 
+	if (what == DATABASE_GROUP_COMMIT_SIZE) {
+		value = std::max<int32_t>(1, value);
+		atomicDatabaseGroupCommitSize.store(value, std::memory_order_relaxed);
+	}
 	integer[what] = value;
 	return true;
 }

@@ -50,6 +50,8 @@ private:
 	std::list<DatabaseTask> tasks;
 	std::mutex taskLock;
 	std::condition_variable taskSignal;
+	std::condition_variable flushSignal;
+	bool workerBusy = false;
 };
 
 #endif // FS_DATABASETASKS_H
