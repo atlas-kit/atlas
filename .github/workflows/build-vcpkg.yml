@@ -46,8 +46,10 @@ jobs:
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg_cache
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg_cache,readwrite
       CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 256M
+      CCACHE_MAXSIZE: 2G
       CCACHE_COMPRESS: "1"
+      # Hash the headers listed in the depfile instead of running the preprocessor on every cache miss.
+      CCACHE_DEPEND: "1"
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
@@ -79,6 +81,7 @@ jobs:
         run: |
           sudo apt-get install -y ccache
           ccache --zero-stats
+          echo "CCACHE_START=$(date +%s)" >> "$GITHUB_ENV"
         shell: bash
 
       - name: Run vcpkg
@@ -88,11 +91,14 @@ jobs:
         uses: lukka/run-cmake@5d55ea7949e25f69f0ecb516d8d572297e03a956 # v10.9
         with:
           configurePreset: linux-release
-          configurePresetAdditionalArgs: "['-DOPTIONS_ENABLE_CCACHE=ON', '-DOPTIONS_ENABLE_SCCACHE=OFF']"
+          configurePresetAdditionalArgs: "['-DOPTIONS_ENABLE_CCACHE=ON', '-DOPTIONS_ENABLE_SCCACHE=OFF', '-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON']"
           buildPreset: linux-release
 
       - name: CCache statistics
-        run: ccache --show-stats
+        run: |
+          ccache --show-stats
+          # Save only what this run used: CCACHE_MAXSIZE has to fit a full set of old and new objects.
+          ccache --evict-older-than "$(($(date +%s) - CCACHE_START))s"
         shell: bash
 
       - name: Save ccache cache
@@ -124,6 +130,10 @@ jobs:
       VCPKG_INSTALLED_DIR: ${{ github.workspace }}/vcpkg_installed/x64-windows-static-release
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg_cache
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg_cache,readwrite
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 2G
+      CCACHE_COMPRESS: "1"
+      CCACHE_COMPILERCHECK: content
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
@@ -143,6 +153,20 @@ jobs:
           restore-keys: |
             vcpkg-windows-
 
+      - name: Restore ccache cache
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-windows-${{ github.sha }}
+          restore-keys: |
+            ccache-windows-
+
+      - name: Set up ccache
+        run: |
+          ccache --zero-stats
+          echo "CCACHE_START=$(date +%s)" >> "$GITHUB_ENV"
+        shell: bash
+
       - name: Run vcpkg
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11.6
 
@@ -150,7 +174,23 @@ jobs:
         uses: lukka/run-cmake@5d55ea7949e25f69f0ecb516d8d572297e03a956 # v10.9
         with:
           configurePreset: windows-release
+          # ccache can only cache MSVC objects that embed their debug info (/Z7) and use no precompiled header.
+          configurePresetAdditionalArgs: "['-DOPTIONS_ENABLE_CCACHE=ON', '-DOPTIONS_ENABLE_SCCACHE=OFF', '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW', '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded', '-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON']"
           buildPreset: windows-release
+
+      - name: CCache statistics
+        run: |
+          ccache --show-stats
+          # Save only what this run used: CCACHE_MAXSIZE has to fit a full set of old and new objects.
+          ccache --evict-older-than "$(($(date +%s) - CCACHE_START))s"
+        shell: bash
+
+      - name: Save ccache cache
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5
+        if: github.event_name == 'push'
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-windows-${{ github.sha }}
 
       - name: Upload build logs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
