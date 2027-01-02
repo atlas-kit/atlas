@@ -12,27 +12,9 @@ on:
     branches:
       - dev
 
-    paths:
-      - .github/workflows/test.yml
-      - cmake/**
-      - src/**
-      - CMakeLists.txt
-      - CMakePresets.json
-      - schema.sql
-      - vcpkg.json
-
   pull_request:
     branches:
       - dev
-
-    paths:
-      - .github/workflows/test.yml
-      - cmake/**
-      - src/**
-      - CMakeLists.txt
-      - CMakePresets.json
-      - schema.sql
-      - vcpkg.json
 
 jobs:
   test:
@@ -44,11 +26,11 @@ jobs:
         include:
           # Default backend: the libmariadb/libmysql C client (src/database.cpp).
           - backend: c-client
-            use_boost_mysql: "OFF"
+            cmake_args: "['-DOPTIONS_ENABLE_CCACHE=ON', '-DOPTIONS_ENABLE_SCCACHE=OFF']"
           # Boost.MySQL backend (src/database_boost.cpp). Runs the exact same test suite against
           # the same MariaDB service to prove behavioral parity between the two backends.
           - backend: boost-mysql
-            use_boost_mysql: "ON"
+            cmake_args: "['-DOPTIONS_ENABLE_CCACHE=ON', '-DOPTIONS_ENABLE_SCCACHE=OFF', '-DUSE_BOOST_MYSQL=ON']"
 
     name: test (${{ matrix.backend }})
 
@@ -74,8 +56,9 @@ jobs:
       VCPKG_INSTALLED_DIR: ${{ github.workspace }}/vcpkg_installed/x64-linux-debug-asan-${{ matrix.backend }}
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg_cache
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg_cache,readwrite
-      # Hash the headers listed in the depfile instead of running the preprocessor on every cache miss.
-      CCACHE_DEPEND: "true"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+      CCACHE_COMPRESS: "1"
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
@@ -95,22 +78,27 @@ jobs:
           restore-keys: |
             vcpkg-binary-ubuntu-test-${{ matrix.backend }}-
 
-      - name: CCache
-        uses: hendrikmuhs/ccache-action@d62db5f07c26379fc4b4e0916f098a92573c3b03 # v1.2.23
+      - name: Restore ccache cache
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5
         with:
-          key: linux-debug-asan-${{ matrix.backend }}
-          # Only objects used by this run are saved, so leave room for a full set of old and new ones.
-          evict-old-files: job
-          max-size: 2GB
-          save: ${{ github.event_name == 'push' }}
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-test-${{ matrix.backend }}-${{ github.sha }}
+          restore-keys: |
+            ccache-test-${{ matrix.backend }}-
+
+      - name: Set up ccache
+        run: |
+          sudo apt-get install -y ccache
+          ccache --zero-stats
+        shell: bash
 
       - name: Run vcpkg
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11.6
 
-      - name: Setup database and linker
+      - name: Setup database
         run: |
           sudo apt update -qq
-          sudo apt install -yqq mariadb-client mold
+          sudo apt install -yqq mariadb-client
           mysql -h 0.0.0.0 -u atlas -patlas atlas < schema.sql
 
       - name: Build with CMake
@@ -120,6 +108,17 @@ jobs:
           LSAN_OPTIONS: exitcode=0
         with:
           configurePreset: linux-debug-asan
-          configurePresetAdditionalArgs: "['-DUSE_BOOST_MYSQL=${{ matrix.use_boost_mysql }}', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache', '-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON', '-DCMAKE_LINKER_TYPE=MOLD']"
+          configurePresetAdditionalArgs: ${{ matrix.cmake_args }}
           buildPreset: linux-debug-asan
           testPreset: linux-debug-asan
+
+      - name: CCache statistics
+        run: ccache --show-stats
+        shell: bash
+
+      - name: Save ccache cache
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5
+        if: github.event_name == 'push'
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-test-${{ matrix.backend }}-${{ github.sha }}
