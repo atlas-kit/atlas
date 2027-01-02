@@ -4,6 +4,7 @@ set(tests_SRC
     ${CMAKE_CURRENT_LIST_DIR}/test_fileloader.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_generate_token.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_matrixarea.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/test_pathfinding.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_rsa.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_sha1.cpp
     ${CMAKE_CURRENT_LIST_DIR}/test_xtea.cpp
@@ -17,3 +18,5 @@ foreach(test_src ${tests_SRC})
 
     add_test(NAME ${test_name} COMMAND ${test_name})
 endforeach()
+
+target_compile_definitions(test_pathfinding PRIVATE ITEMS_OTB_PATH="${CMAKE_SOURCE_DIR}/data/items/items.otb")
