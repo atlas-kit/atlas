@@ -39,6 +39,8 @@ replaceKickOnLogin = true
 maxPacketsPerSecond = 25
 -- maxQueuedMessages: slow-consumer kick threshold per TCP connection (0 = disabled)
 maxQueuedMessages = 256
+-- bypassLoopbackThrottle: exempt loopback (127.0.0.1 / ::1) from per-IP connection flood throttling
+bypassLoopbackThrottle = false
 enableTwoFactorAuth = true
 
 -- Pathfinding

@@ -22,9 +22,13 @@ struct ConnectBlock
 
 bool acceptConnection(const Connection::Address& clientIP)
 {
+	// Optionally exempt loopback addresses (127.0.0.1 / ::1) from per-IP flood
+	// throttling when running behind a local reverse proxy or local load tests.
+	if (clientIP.is_loopback() && getBoolean(ConfigManager::BYPASS_LOOPBACK_THROTTLE)) {
+		return true;
+	}
+
 	static std::recursive_mutex mu;
-	static const bool labNoThrottle = std::getenv("ATLAS_LAB_LOOPBACK_NO_THROTTLE") && std::getenv("ATLAS_LAB_LOOPBACK_NO_THROTTLE")[0] == '1';
-	if (labNoThrottle && clientIP.is_loopback()) { return true; }
 	std::lock_guard lock{mu};
 
 	auto currentTime = std::chrono::steady_clock::now();
