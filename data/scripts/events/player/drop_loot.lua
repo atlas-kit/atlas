@@ -25,6 +25,7 @@ event.onCreatureDeath = function(self, corpse, killer, mostDamageKiller, lastHit
 		end
 
 		if not isPlayer or not self:hasBlessing(6) then
+			self:sendSupplyUsed(amulet)
 			self:removeItem(ITEM_AMULETOFLOSS, 1, -1, false)
 		end
 	else
