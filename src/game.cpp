@@ -4685,7 +4685,32 @@ void Game::cleanup(std::chrono::steady_clock::time_point virtualNow)
 	// iterating, which would invalidate the cached end iterator and lose the new
 	// entry to the trailing clear(). Drain the queue into a local first so any
 	// re-entrant push_back goes to a fresh container processed on the next tick.
-	auto pending = std::exchange(toDecayItems, {});
+	// Optionally bound per-tick decay admission work via config.lua `cleanupMaxItemsPerTick`
+	// (default 0 = unlimited, preserving stock behavior). When enabled and a burst exceeds the cap,
+	// slice from the tail in O(1), defer remaining items to subsequent 100 ms ticks, and emit a
+	// throttled warning so operators can spot abnormal decay bursts without flooding stdout.
+	const size_t maxItemsPerTick =
+	    static_cast<size_t>(std::max<int32_t>(0, getNumber(ConfigManager::CLEANUP_MAX_ITEMS_PER_TICK)));
+	decltype(toDecayItems) pending;
+	if (maxItemsPerTick == 0 || toDecayItems.size() <= maxItemsPerTick) {
+		pending = std::exchange(toDecayItems, {});
+	} else {
+		// Drain oldest items first (FIFO) so sustained decay bursts cannot starve earlier items.
+		const size_t deferred = toDecayItems.size() - maxItemsPerTick;
+		pending.reserve(maxItemsPerTick);
+		for (size_t i = 0; i < maxItemsPerTick; ++i) {
+			pending.push_back(std::move(toDecayItems[i]));
+		}
+		toDecayItems.erase(toDecayItems.begin(), toDecayItems.begin() + static_cast<std::ptrdiff_t>(maxItemsPerTick));
+
+		static auto lastWarn = std::chrono::steady_clock::time_point{};
+		if (virtualNow - lastWarn >= 10s) {
+			lastWarn = virtualNow;
+			std::cout << "[Warning - Game::cleanup] Deferred " << deferred
+			          << " decaying items to subsequent ticks (cleanupMaxItemsPerTick=" << maxItemsPerTick << ")."
+			          << std::endl;
+		}
+	}
 	for (const auto& [item, generation] : pending) {
 		if (item->getDecaying() != DECAYING_TRUE || generation != item->getDecayGeneration()) {
 			continue;

@@ -91,6 +91,10 @@ mysqlSock = ""
 -- checkDuplicateStorageKeys checks the values stored in the variables for duplicates.
 freePremium = false
 maxMessageBuffer = 4
+-- cleanupMaxItemsPerTick: max newly decaying items admitted per Game::cleanup tick (0 = unlimited, stock default).
+-- Setting a positive cap (e.g. 1000) protects the Dispatcher against scripted/AoE decay bursts, but defers excess
+-- items to subsequent 100 ms ticks and logs a throttled warning when deferral occurs.
+cleanupMaxItemsPerTick = 0
 emoteSpells = false
 classicEquipmentSlots = false
 classicAttackSpeed = false

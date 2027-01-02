@@ -1211,17 +1211,35 @@ Condition* Creature::getCondition(ConditionType_t type, ConditionId_t conditionI
 
 void Creature::executeConditions(std::chrono::milliseconds interval)
 {
-	std::vector<Condition*> snapshot;
-	snapshot.reserve(conditions.size());
-	for (const auto& condition : conditions) {
-		snapshot.push_back(condition.get());
+	if (conditions.empty()) {
+		return;
+	}
+
+	// Small Buffer Optimization (16 pointers = 2 cache lines on stack) avoids per-creature
+	// heap allocation every second while staying 100% safe against re-entrant condition callbacks.
+	std::array<Condition*, 16> stackBuf;
+	std::vector<Condition*> heapBuf;
+	Condition** snapshotData = stackBuf.data();
+	const size_t snapshotSize = conditions.size();
+	if (snapshotSize > stackBuf.size()) {
+		heapBuf.reserve(snapshotSize);
+		for (const auto& condition : conditions) {
+			heapBuf.push_back(condition.get());
+		}
+		snapshotData = heapBuf.data();
+	} else {
+		size_t idx = 0;
+		for (const auto& condition : conditions) {
+			stackBuf[idx++] = condition.get();
+		}
 	}
 
 	auto findOwning = [this](Condition* c) {
 		return std::ranges::find_if(conditions, [c](const std::unique_ptr<Condition>& p) { return p.get() == c; });
 	};
 
-	for (Condition* condition : snapshot) {
+	for (size_t i = 0; i < snapshotSize; ++i) {
+		Condition* condition = snapshotData[i];
 		if (findOwning(condition) == conditions.end()) {
 			continue;
 		}
