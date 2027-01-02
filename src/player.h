@@ -674,6 +674,12 @@ public:
 			return;
 		}
 
+		int32_t stackpos = creature->getTile()->getClientIndexOfCreature(asPlayer(), creature);
+		if (stackpos == -1) {
+			// conditions also end when the creature was already removed from the map
+			return;
+		}
+
 		if (creature->asPlayer()) {
 			if (visible) {
 				client->sendCreatureOutfit(creature, creature->getCurrentOutfit());
@@ -684,11 +690,6 @@ public:
 		} else if (canSeeInvisibility()) {
 			client->sendCreatureOutfit(creature, creature->getCurrentOutfit());
 		} else {
-			int32_t stackpos = creature->getTile()->getClientIndexOfCreature(asPlayer(), creature);
-			if (stackpos == -1) {
-				return;
-			}
-
 			if (visible) {
 				client->sendAddCreature(creature, creature->getPosition(), stackpos);
 			} else {
