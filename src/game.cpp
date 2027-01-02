@@ -4685,20 +4685,30 @@ void Game::cleanup(std::chrono::steady_clock::time_point virtualNow)
 	// iterating, which would invalidate the cached end iterator and lose the new
 	// entry to the trailing clear(). Drain the queue into a local first so any
 	// re-entrant push_back goes to a fresh container processed on the next tick.
-	// Bound per-tick decay admission work so massive bursts of newly decaying items (e.g., AoE fields,
-	// corpses, or scripted spawns) cannot stall Game::checkCreatures on the Dispatcher thread.
-	// Slicing from the tail keeps vector truncation O(1); remaining items are admitted on subsequent ticks.
-	constexpr size_t MAX_CLEANUP_ITEMS_PER_TICK = 256;
+	// Optionally bound per-tick decay admission work via config.lua `cleanupMaxItemsPerTick`
+	// (default 0 = unlimited, preserving stock behavior). When enabled and a burst exceeds the cap,
+	// slice from the tail in O(1), defer remaining items to subsequent 100 ms ticks, and emit a
+	// throttled warning so operators can spot abnormal decay bursts without flooding stdout.
+	const size_t maxItemsPerTick =
+	    static_cast<size_t>(std::max<int32_t>(0, getNumber(ConfigManager::CLEANUP_MAX_ITEMS_PER_TICK)));
 	decltype(toDecayItems) pending;
-	if (toDecayItems.size() <= MAX_CLEANUP_ITEMS_PER_TICK) {
+	if (maxItemsPerTick == 0 || toDecayItems.size() <= maxItemsPerTick) {
 		pending = std::exchange(toDecayItems, {});
 	} else {
-		const size_t splitIdx = toDecayItems.size() - MAX_CLEANUP_ITEMS_PER_TICK;
-		pending.reserve(MAX_CLEANUP_ITEMS_PER_TICK);
+		const size_t splitIdx = toDecayItems.size() - maxItemsPerTick;
+		pending.reserve(maxItemsPerTick);
 		for (size_t i = splitIdx; i < toDecayItems.size(); ++i) {
 			pending.push_back(std::move(toDecayItems[i]));
 		}
 		toDecayItems.resize(splitIdx);
+
+		static auto lastWarn = std::chrono::steady_clock::time_point{};
+		if (virtualNow - lastWarn >= 10s) {
+			lastWarn = virtualNow;
+			std::cout << "[Warning - Game::cleanup] Deferred " << splitIdx
+			          << " decaying items to subsequent ticks (cleanupMaxItemsPerTick=" << maxItemsPerTick << ")."
+			          << std::endl;
+		}
 	}
 	for (const auto& [item, generation] : pending) {
 		if (item->getDecaying() != DECAYING_TRUE || generation != item->getDecayGeneration()) {
