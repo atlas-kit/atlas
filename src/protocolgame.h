@@ -78,6 +78,19 @@ public:
 	void forceLogout(bool displayEffect);
 	void logout(bool displayEffect);
 
+	// Shared broadcast encoders: serialize a viewer-independent payload once per game event
+	// and write the raw bytes to each eligible spectator's OutputMessage buffer.
+	void sendRawMessage(const NetworkMessage& msg) { writeToOutputBuffer(msg); }
+	static void buildCreatureHealthMessage(NetworkMessage& msg, const std::shared_ptr<const Creature>& creature);
+	static void buildMagicEffectMessage(NetworkMessage& msg, const Position& pos, uint16_t type,
+	                                    SourceEffect_t source = SourceEffect_t::GLOBAL);
+	static void buildDistanceShootMessage(NetworkMessage& msg, const Position& from, const Position& to, uint16_t type,
+	                                      SourceEffect_t source = SourceEffect_t::GLOBAL);
+	static void buildCreatureSayMessage(NetworkMessage& msg, const std::shared_ptr<const Creature>& creature,
+	                                    SpeakClasses type, const std::string& text, const Position* pos = nullptr);
+	static void buildCreatureLightMessage(NetworkMessage& msg, const std::shared_ptr<const Creature>& creature,
+	                                      bool fullLight = false);
+
 	uint16_t getVersion() const { return version; }
 
 private:
@@ -354,6 +367,9 @@ private:
 	uint16_t otclientV8 = 0;
 
 	uint8_t challengeRandom = 0;
+
+	// Monotonic deadline timestamps (ms) for opcodes configured in config.lua `heavyOpcodeCooldowns`.
+	std::vector<std::pair<uint8_t, int64_t>> opcodeCooldownUntil;
 
 	bool acceptPackets = false;
 	bool isOTC = false;

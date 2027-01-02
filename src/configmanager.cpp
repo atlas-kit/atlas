@@ -19,6 +19,7 @@ std::array<bool, ConfigManager::LAST_BOOLEAN_CONFIG> boolean = {};
 
 using ExperienceStages = std::vector<std::tuple<uint32_t, uint32_t, float>>;
 ExperienceStages expStages;
+std::array<int32_t, 256> opcodeCooldowns = {};
 
 bool loaded = false;
 
@@ -87,6 +88,39 @@ bool getGlobalBoolean(lua_State* L, const char* identifier, const bool defaultVa
 	int val = lua_toboolean(L, -1);
 	lua_pop(L, 1);
 	return val != 0;
+}
+
+// Parses the optional `heavyOpcodeCooldowns` Lua table mapping opcode byte -> cooldown in ms.
+// When omitted from config.lua, applies conservative 1,000 ms defaults for known heavy SQL/Lua opcodes.
+void loadOpcodeCooldowns(lua_State* L)
+{
+	opcodeCooldowns.fill(0);
+	lua_getglobal(L, "heavyOpcodeCooldowns");
+	if (lua_isnil(L, -1)) {
+		lua_pop(L, 1);
+		opcodeCooldowns[0xB1] = 1000;
+		opcodeCooldowns[0xE1] = 1000;
+		opcodeCooldowns[0xE2] = 1000;
+		opcodeCooldowns[0xE5] = 1000;
+		opcodeCooldowns[0xDC] = 1000;
+		return;
+	}
+	if (!lua_istable(L, -1)) {
+		lua_pop(L, 1);
+		return;
+	}
+	lua_pushnil(L);
+	while (lua_next(L, -2) != 0) {
+		if (lua_isnumber(L, -2) && lua_isnumber(L, -1)) {
+			const int32_t op = static_cast<int32_t>(lua_tonumber(L, -2));
+			const int32_t ms = static_cast<int32_t>(lua_tonumber(L, -1));
+			if (op >= 0 && op <= 0xFF && ms > 0) {
+				opcodeCooldowns[static_cast<uint8_t>(op)] = ms;
+			}
+		}
+		lua_pop(L, 1);
+	}
+	lua_pop(L, 1);
 }
 
 ExperienceStages loadLuaStages(lua_State* L)
@@ -274,6 +308,7 @@ bool ConfigManager::load()
 	integer[CHECK_EXPIRED_MARKET_OFFERS_EACH_MINUTES] = getGlobalNumber(L, "checkExpiredMarketOffersEachMinutes", 60);
 	integer[MAX_MARKET_OFFERS_AT_A_TIME_PER_PLAYER] = getGlobalNumber(L, "maxMarketOffersAtATimePerPlayer", 100);
 	integer[MAX_PACKETS_PER_SECOND] = getGlobalNumber(L, "maxPacketsPerSecond", 25);
+	integer[RELOGIN_COOLDOWN_MS] = std::max<int32_t>(0, getGlobalNumber(L, "reloginCooldownMs", 2000));
 	integer[SERVER_SAVE_NOTIFY_DURATION] = getGlobalNumber(L, "serverSaveNotifyDuration", 5);
 	integer[YELL_MINIMUM_LEVEL] = getGlobalNumber(L, "yellMinimumLevel", 2);
 	integer[MINIMUM_LEVEL_TO_SEND_PRIVATE] = getGlobalNumber(L, "minimumLevelToSendPrivate", 1);
@@ -286,6 +321,8 @@ bool ConfigManager::load()
 	integer[STAMINA_REGEN_MINUTE] = getGlobalNumber(L, "timeToRegenMinuteStamina", 3 * 60);
 	integer[STAMINA_REGEN_PREMIUM] = getGlobalNumber(L, "timeToRegenMinutePremiumStamina", 6 * 60);
 	integer[FOLLOW_PATH_CHECK_INTERVAL] = getGlobalNumber(L, "followPathCheckInterval", 200);
+
+	loadOpcodeCooldowns(L);
 
 	expStages = loadXMLStages();
 	if (expStages.empty()) {
@@ -344,6 +381,8 @@ float ConfigManager::getExperienceStage(uint32_t level)
 
 	return std::get<2>(*it);
 }
+
+int32_t ConfigManager::getOpcodeCooldown(uint8_t opcode) { return opcodeCooldowns[opcode]; }
 
 bool ConfigManager::setString(string_config_t what, std::string_view value)
 {

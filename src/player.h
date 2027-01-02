@@ -1006,6 +1006,12 @@ public:
 			client->sendIcons(getClientIcons());
 		}
 	}
+	void sendRawMessage(const NetworkMessage& msg) const
+	{
+		if (client) {
+			client->sendRawMessage(msg);
+		}
+	}
 	void sendMagicEffect(uint16_t type, SourceEffect_t source = SourceEffect_t::GLOBAL) const
 	{
 		if (client) {

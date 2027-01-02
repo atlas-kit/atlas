@@ -36,6 +36,16 @@ statusTimeout = 5000
 statusCountMaxPlayersPerIp = 0
 replaceKickOnLogin = true
 maxPacketsPerSecond = 25
+-- reloginCooldownMs: minimum wait (ms) before the same character can login again after logout (0 = disabled)
+reloginCooldownMs = 2000
+-- heavyOpcodeCooldowns: per-opcode rate limit in ms per player (0 or omitted = no limit)
+heavyOpcodeCooldowns = {
+	[0xB1] = 1000, -- Highscores
+	[0xE1] = 1000, -- Bestiary classes
+	[0xE2] = 1000, -- Bestiary monster types
+	[0xE5] = 1000, -- Cyclopedia character info
+	[0xDC] = 1000, -- VIP add
+}
 enableTwoFactorAuth = true
 
 -- Pathfinding

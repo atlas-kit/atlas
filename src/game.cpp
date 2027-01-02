@@ -3592,11 +3592,17 @@ bool Game::internalCreatureSay(const std::shared_ptr<Creature>& creature, SpeakC
 		spectators = (*spectatorsPtr);
 	}
 
-	// send to client
+	// Serialize the speech payload once per utterance and broadcast raw bytes to all eligible spectators.
+	NetworkMessage sharedSayMsg;
+	bool sayBuilt = false;
 	for (const auto& spectator : spectators) {
 		if (const auto& tmpPlayer = spectator->asPlayer()) {
 			if (!ghostMode || tmpPlayer->canSeeCreature(creature)) {
-				tmpPlayer->sendCreatureSay(creature, type, text, pos);
+				if (!sayBuilt) {
+					ProtocolGame::buildCreatureSayMessage(sharedSayMsg, creature, type, text, pos);
+					sayBuilt = true;
+				}
+				tmpPlayer->sendRawMessage(sharedSayMsg);
 			}
 		}
 	}
@@ -3758,12 +3764,26 @@ void Game::internalCreatureChangeVisible(const std::shared_ptr<Creature>& creatu
 
 void Game::changeLight(const std::shared_ptr<const Creature>& creature)
 {
-	// send to clients
+	// Serialize the standard light payload once for normal spectators; access players receive full light individually.
 	SpectatorVec spectators;
 	map.getSpectators(spectators, creature->getPosition(), true, true);
+	NetworkMessage sharedLightMsg;
+	bool lightBuilt = false;
 	for (const auto& spectator : spectators) {
 		assert(spectator->asPlayer() != nullptr);
-		std::static_pointer_cast<Player>(spectator)->sendCreatureLight(creature);
+		const auto& tmpPlayer = std::static_pointer_cast<Player>(spectator);
+		if (!tmpPlayer->canSeeCreature(creature)) {
+			continue;
+		}
+		if (tmpPlayer->isAccessPlayer()) {
+			tmpPlayer->sendCreatureLight(creature);
+		} else {
+			if (!lightBuilt) {
+				ProtocolGame::buildCreatureLightMessage(sharedLightMsg, creature, false);
+				lightBuilt = true;
+			}
+			tmpPlayer->sendRawMessage(sharedLightMsg);
+		}
 	}
 }
 
@@ -4460,9 +4480,18 @@ void Game::addCreatureHealth(const std::shared_ptr<const Creature>& target)
 
 void Game::addCreatureHealth(const SpectatorVec& spectators, const std::shared_ptr<const Creature>& target)
 {
+	if (spectators.empty()) {
+		return;
+	}
+	NetworkMessage msg;
+	bool built = false;
 	for (const auto& spectator : spectators) {
 		if (const auto& tmpPlayer = spectator->asPlayer()) {
-			tmpPlayer->sendCreatureHealth(target);
+			if (!built) {
+				ProtocolGame::buildCreatureHealthMessage(msg, target);
+				built = true;
+			}
+			tmpPlayer->sendRawMessage(msg);
 		}
 	}
 }
@@ -4476,9 +4505,20 @@ void Game::addMagicEffect(const Position& pos, uint16_t effect)
 
 void Game::addMagicEffect(const SpectatorVec& spectators, const Position& pos, uint16_t effect)
 {
+	if (spectators.empty()) {
+		return;
+	}
+	NetworkMessage msg;
+	bool built = false;
 	for (const auto& spectator : spectators) {
 		if (const auto& tmpPlayer = spectator->asPlayer()) {
-			tmpPlayer->sendMagicEffect(pos, effect);
+			if (tmpPlayer->canSee(pos)) {
+				if (!built) {
+					ProtocolGame::buildMagicEffectMessage(msg, pos, effect);
+					built = true;
+				}
+				tmpPlayer->sendRawMessage(msg);
+			}
 		}
 	}
 }
@@ -4496,9 +4536,18 @@ void Game::addDistanceEffect(const Position& fromPos, const Position& toPos, uin
 void Game::addDistanceEffect(const SpectatorVec& spectators, const Position& fromPos, const Position& toPos,
                              uint16_t effect)
 {
+	if (spectators.empty()) {
+		return;
+	}
+	NetworkMessage msg;
+	bool built = false;
 	for (const auto& spectator : spectators) {
 		if (const auto& tmpPlayer = spectator->asPlayer()) {
-			tmpPlayer->sendDistanceShoot(fromPos, toPos, effect);
+			if (!built) {
+				ProtocolGame::buildDistanceShootMessage(msg, fromPos, toPos, effect);
+				built = true;
+			}
+			tmpPlayer->sendRawMessage(msg);
 		}
 	}
 }
