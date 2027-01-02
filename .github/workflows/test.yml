@@ -18,6 +18,7 @@ on:
       - src/**
       - CMakeLists.txt
       - CMakePresets.json
+      - data/items/items.otb
       - schema.sql
       - vcpkg.json
 
@@ -31,6 +32,7 @@ on:
       - src/**
       - CMakeLists.txt
       - CMakePresets.json
+      - data/items/items.otb
       - schema.sql
       - vcpkg.json
 
