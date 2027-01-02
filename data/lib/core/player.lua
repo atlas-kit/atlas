@@ -33,7 +33,8 @@ function Player.getDepotItems(self, depotId)
 end
 
 function Player.hasFlag(self, flag)
-	return self:getGroup():hasFlag(flag)
+	local group = self:getGroup()
+	return group ~= nil and group:hasFlag(flag)
 end
 
 function Player.getPremiumTime(self)

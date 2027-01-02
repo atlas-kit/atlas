@@ -32,6 +32,11 @@ function Creature.getPlayer(self)
 	return self:isPlayer() and self or nil
 end
 
+-- Only players have flags, see Player.hasFlag
+function Creature.hasFlag(self, flag)
+	return false
+end
+
 function Creature.isContainer(self)
 	return false
 end
