@@ -603,7 +603,8 @@ ReturnValue Tile::queryAdd(int32_t, const std::shared_ptr<const Thing>& thing, u
 			return RETURNVALUE_NOERROR;
 		}
 
-		if (item->isStoreItem()) {
+		// store items can only be placed inside houses, as long as they can be wrapped again
+		if (item->isStoreItem() && !(asHouseTile() && item->hasAttribute(ITEM_ATTRIBUTE_WRAPID))) {
 			return RETURNVALUE_ITEMCANNOTBEMOVEDTHERE;
 		}
 
