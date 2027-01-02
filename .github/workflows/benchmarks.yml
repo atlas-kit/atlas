@@ -106,7 +106,7 @@ jobs:
 
       - name: Save ccache cache
         uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5
-        if: always()
+        if: github.event_name == 'push'
         with:
           path: ${{ github.workspace }}/.ccache
           key: ccache-benchmarks-${{ github.sha }}
