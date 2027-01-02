@@ -123,7 +123,6 @@ void tfs::lua::registerConfigManager(LuaScriptInterface& lsi)
 	registerEnumIn(lsi, "configKeys", ConfigManager::MAX_MARKET_OFFERS_AT_A_TIME_PER_PLAYER);
 	registerEnumIn(lsi, "configKeys", ConfigManager::EXP_FROM_PLAYERS_LEVEL_RANGE);
 	registerEnumIn(lsi, "configKeys", ConfigManager::MAX_PACKETS_PER_SECOND);
-	registerEnumIn(lsi, "configKeys", ConfigManager::ONLINE_LIST_CACHE_TIME);
 	registerEnumIn(lsi, "configKeys", ConfigManager::TWO_FACTOR_AUTH);
 	registerEnumIn(lsi, "configKeys", ConfigManager::MANASHIELD_BREAKABLE);
 	registerEnumIn(lsi, "configKeys", ConfigManager::STAMINA_REGEN_MINUTE);
