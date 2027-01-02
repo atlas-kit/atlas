@@ -102,7 +102,7 @@ jobs:
           # Only objects used by this run are saved, so leave room for a full set of old and new ones.
           evict-old-files: job
           max-size: 2GB
-          save: true
+          save: ${{ github.event_name == 'push' }}
 
       - name: Run vcpkg
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11.6
