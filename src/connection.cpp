@@ -34,30 +34,26 @@ void ConnectionManager::releaseConnection(const std::shared_ptr<Connection>& con
 
 void ConnectionManager::closeAll()
 {
-	std::lock_guard<std::mutex> lockClass(connectionManagerLock);
-
-	for (const auto& connection : connections) {
-		if (!connection->socket.is_open()) {
-			continue;
-		}
-
-		try {
-			connection->socket.shutdown(boost::asio::ip::tcp::socket::shutdown_both);
-			connection->socket.close();
-		} catch (boost::system::system_error& e) {
-			std::println("[Network error - {}] {}", __FUNCTION__, e.what());
-		}
+	std::vector<std::shared_ptr<Connection>> snapshot;
+	{
+		std::lock_guard<std::mutex> lockClass(connectionManagerLock);
+		snapshot.assign(connections.begin(), connections.end());
+		connections.clear();
 	}
-	connections.clear();
+
+	for (const auto& connection : snapshot) {
+		connection->close(Connection::FORCE_CLOSE);
+	}
 }
 
 // Connection
 
 Connection::Connection(boost::asio::io_context& io_context, std::shared_ptr<const ServicePort> service_port) :
-    readTimer(io_context),
-    writeTimer(io_context),
+    strand(boost::asio::make_strand(io_context)),
+    readTimer(strand),
+    writeTimer(strand),
     service_port(std::move(service_port)),
-    socket(io_context),
+    socket(strand),
     timeConnected(std::chrono::steady_clock::now())
 {}
 
@@ -66,17 +62,30 @@ void Connection::close(bool force)
 	// any thread
 	ConnectionManager::getInstance().releaseConnection(shared_from_this());
 
-	std::lock_guard<std::recursive_mutex> lockClass(connectionLock);
-	connectionState = CONNECTION_STATE_DISCONNECTED;
+	bool shouldCloseSocket = false;
+	{
+		std::lock_guard<std::recursive_mutex> lockClass(connectionLock);
+		connectionState = CONNECTION_STATE_DISCONNECTED;
 
-	if (protocol) {
-		g_dispatcher.addTask([protocol = protocol]() { protocol->release(); });
+		if (protocol) {
+			g_dispatcher.addTask([protocol = protocol]() { protocol->release(); });
+		}
+
+		if (force) {
+			messageQueue.clear();
+		}
+
+		if (messageQueue.empty() || force) {
+			shouldCloseSocket = true;
+		} else {
+			// will be closed by the destructor or onWriteOperation
+		}
 	}
 
-	if (messageQueue.empty() || force) {
-		closeSocket();
-	} else {
-		// will be closed by the destructor or onWriteOperation
+	if (shouldCloseSocket) {
+		// Serialize timer cancellation and socket shutdown on the connection strand
+		// so they cannot race with an unlocked internalSend() running on a worker thread.
+		boost::asio::dispatch(strand, recycled([thisPtr = shared_from_this()]() { thisPtr->closeSocket(); }));
 	}
 }
 
@@ -270,19 +279,30 @@ void Connection::parsePacket(const boost::system::error_code& error)
 
 void Connection::send(const std::shared_ptr<OutputMessage>& msg)
 {
-	std::lock_guard<std::recursive_mutex> lockClass(connectionLock);
-	if (connectionState == CONNECTION_STATE_DISCONNECTED) {
-		return;
-	}
+	bool noPendingWrite = false;
+	{
+		std::lock_guard<std::recursive_mutex> lockClass(connectionLock);
+		if (connectionState == CONNECTION_STATE_DISCONNECTED) {
+			return;
+		}
 
-	bool noPendingWrite = messageQueue.empty();
-	messageQueue.emplace_back(msg);
+		if (const int32_t maxQueued = getNumber(ConfigManager::MAX_QUEUED_MESSAGES);
+		    maxQueued > 0 && messageQueue.size() >= static_cast<size_t>(maxQueued)) {
+			messageQueue.clear();
+			close(FORCE_CLOSE);
+			return;
+		}
+
+		noPendingWrite = messageQueue.empty();
+		messageQueue.emplace_back(msg);
+	}
 	if (noPendingWrite) {
 		try {
 			boost::asio::post(socket.get_executor(),
 			                  recycled([thisPtr = shared_from_this(), msg] { thisPtr->internalSend(msg); }));
 		} catch (const boost::system::system_error& e) {
 			std::cout << "[Network error - Connection::send] " << e.what() << std::endl;
+			std::lock_guard<std::recursive_mutex> lockClass(connectionLock);
 			messageQueue.clear();
 			close(FORCE_CLOSE);
 		}
@@ -291,17 +311,30 @@ void Connection::send(const std::shared_ptr<OutputMessage>& msg)
 
 void Connection::internalSend(const std::shared_ptr<OutputMessage>& msg)
 {
-	protocol->onSendMessage(msg);
+	std::shared_ptr<Protocol> proto;
+	{
+		std::lock_guard<std::recursive_mutex> lockClass(connectionLock);
+		if ((connectionState == CONNECTION_STATE_DISCONNECTED && messageQueue.empty()) || !protocol) {
+			closeSocket();
+			return;
+		}
+		proto = protocol;
+	}
+
+	proto->onSendMessage(msg);
 	try {
 		writeTimer.expires_after(std::chrono::seconds(CONNECTION_WRITE_TIMEOUT));
 		writeTimer.async_wait(recycled([thisPtr = weak_from_this()](const boost::system::error_code& error) {
 			Connection::handleTimeout(thisPtr, error);
 		}));
 
-		boost::asio::async_write(socket, boost::asio::buffer(msg->getOutputBuffer(), msg->getLength()),
-		                         recycled([thisPtr = shared_from_this()](const boost::system::error_code& error, auto) {
-			                         thisPtr->onWriteOperation(error);
-		                         }));
+		// Capture msg in the write completion handler so the underlying buffer stays
+		// alive until async_write finishes, even if messageQueue is cleared by close().
+		boost::asio::async_write(
+		    socket, boost::asio::buffer(msg->getOutputBuffer(), msg->getLength()),
+		    recycled([thisPtr = shared_from_this(), msg](const boost::system::error_code& error, auto) {
+			    thisPtr->onWriteOperation(error);
+		    }));
 	} catch (boost::system::system_error& e) {
 		std::cout << "[Network error - Connection::internalSend] " << e.what() << std::endl;
 		close(FORCE_CLOSE);
@@ -310,20 +343,29 @@ void Connection::internalSend(const std::shared_ptr<OutputMessage>& msg)
 
 void Connection::onWriteOperation(const boost::system::error_code& error)
 {
-	std::lock_guard<std::recursive_mutex> lockClass(connectionLock);
-	writeTimer.cancel();
-	messageQueue.pop_front();
+	std::shared_ptr<OutputMessage> nextMsg;
+	{
+		std::lock_guard<std::recursive_mutex> lockClass(connectionLock);
+		writeTimer.cancel();
+		if (!messageQueue.empty()) {
+			messageQueue.pop_front();
+		}
 
-	if (error) {
-		messageQueue.clear();
-		close(FORCE_CLOSE);
-		return;
+		if (error) {
+			messageQueue.clear();
+			close(FORCE_CLOSE);
+			return;
+		}
+
+		if (!messageQueue.empty()) {
+			nextMsg = messageQueue.front();
+		} else if (connectionState == CONNECTION_STATE_DISCONNECTED) {
+			closeSocket();
+			return;
+		}
 	}
-
-	if (!messageQueue.empty()) {
-		internalSend(messageQueue.front());
-	} else if (connectionState == CONNECTION_STATE_DISCONNECTED) {
-		closeSocket();
+	if (nextMsg) {
+		internalSend(nextMsg);
 	}
 }
 

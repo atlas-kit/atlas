@@ -14,6 +14,7 @@ extern Dispatcher g_dispatcher;
 extern Game g_game;
 
 std::map<Connection::Address, std::chrono::steady_clock::time_point> ipConnectMap = {};
+std::mutex ipConnectMapMutex;
 
 enum RequestedInfo_t : uint16_t
 {
@@ -32,18 +33,21 @@ void ProtocolStatus::onRecvFirstMessage(NetworkMessage& msg)
 	const static auto acceptorAddress = boost::asio::ip::make_address(getString(ConfigManager::IP));
 
 	const auto& ip = getIP();
+	const auto now = std::chrono::steady_clock::now();
 
-	if (!ip.is_loopback() && ip != acceptorAddress) {
-		if (auto it = ipConnectMap.find(ip);
-		    it != ipConnectMap.end() &&
-		    (std::chrono::steady_clock::now() <
-		     (it->second + std::chrono::seconds{getNumber(ConfigManager::STATUSQUERY_TIMEOUT)}))) {
-			disconnect();
-			return;
+	{
+		std::lock_guard lock{ipConnectMapMutex};
+		if (!ip.is_loopback() && ip != acceptorAddress) {
+			if (auto it = ipConnectMap.find(ip);
+			    it != ipConnectMap.end() &&
+			    (now < (it->second + std::chrono::seconds{getNumber(ConfigManager::STATUSQUERY_TIMEOUT)}))) {
+				disconnect();
+				return;
+			}
 		}
-	}
 
-	ipConnectMap[ip] = std::chrono::steady_clock::now();
+		ipConnectMap[ip] = now;
+	}
 
 	switch (msg.getByte()) {
 		// XML info protocol

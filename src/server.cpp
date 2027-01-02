@@ -20,8 +20,28 @@ struct ConnectBlock
 	uint32_t count = 1;
 };
 
+bool isLoopbackAddress(const Connection::Address& addr)
+{
+	if (addr.is_loopback()) {
+		return true;
+	}
+	if (addr.is_v6()) {
+		const auto v6 = addr.to_v6();
+		if (v6.is_v4_mapped()) {
+			return boost::asio::ip::make_address_v4(boost::asio::ip::v4_mapped, v6).is_loopback();
+		}
+	}
+	return false;
+}
+
 bool acceptConnection(const Connection::Address& clientIP)
 {
+	// Optionally exempt loopback addresses (127.0.0.1 / ::1 / ::ffff:127.0.0.1)
+	// from per-IP flood throttling when running behind a local reverse proxy or local load tests.
+	if (isLoopbackAddress(clientIP) && getBoolean(ConfigManager::BYPASS_LOOPBACK_THROTTLE)) {
+		return true;
+	}
+
 	static std::recursive_mutex mu;
 	std::lock_guard lock{mu};
 
@@ -67,7 +87,7 @@ boost::asio::ip::address getListenAddress()
 void openAcceptor(std::weak_ptr<ServicePort> weak_service, uint16_t port)
 {
 	if (const auto& service = weak_service.lock()) {
-		service->open(port);
+		boost::asio::post(service->getStrand(), [service, port]() { service->open(port); });
 	}
 }
 
@@ -81,7 +101,21 @@ void ServiceManager::run()
 {
 	assert(!running);
 	running = true;
+	const int32_t workers = std::max<int32_t>(1, getNumber(ConfigManager::NETWORK_WORKERS));
+	std::vector<std::thread> netWorkers;
+	netWorkers.reserve(static_cast<size_t>(workers - 1));
+	for (int32_t i = 1; i < workers; ++i) {
+		netWorkers.emplace_back([this]() {
+			io_context.run();
+		});
+	}
 	io_context.run();
+	for (auto& t : netWorkers) {
+		if (t.joinable()) {
+			t.join();
+		}
+	}
+	/* network thread */
 }
 
 void ServiceManager::stop()
@@ -94,7 +128,7 @@ void ServiceManager::stop()
 
 	for (auto&& servicePort : acceptors | std::views::values | std::views::as_const) {
 		try {
-			boost::asio::post(io_context, [servicePort]() { servicePort->onStopServer(); });
+			boost::asio::post(servicePort->getStrand(), [servicePort]() { servicePort->onStopServer(); });
 		} catch (boost::system::system_error& e) {
 			std::cout << "[ServiceManager::stop] Network Error: " << e.what() << std::endl;
 		}
@@ -197,7 +231,7 @@ void ServicePort::open(uint16_t port)
 	try {
 		auto address = getListenAddress();
 
-		acceptor = std::make_unique<ip::tcp::acceptor>(io_context, ip::tcp::endpoint{address, serverPort});
+		acceptor = std::make_unique<ip::tcp::acceptor>(strand, ip::tcp::endpoint{address, serverPort});
 		if (address.is_v6()) {
 			ip::v6_only option;
 			acceptor->get_option(option);
