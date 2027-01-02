@@ -20,11 +20,25 @@ struct ConnectBlock
 	uint32_t count = 1;
 };
 
+bool isLoopbackAddress(const Connection::Address& addr)
+{
+	if (addr.is_loopback()) {
+		return true;
+	}
+	if (addr.is_v6()) {
+		const auto v6 = addr.to_v6();
+		if (v6.is_v4_mapped()) {
+			return boost::asio::ip::make_address_v4(boost::asio::ip::v4_mapped, v6).is_loopback();
+		}
+	}
+	return false;
+}
+
 bool acceptConnection(const Connection::Address& clientIP)
 {
-	// Optionally exempt loopback addresses (127.0.0.1 / ::1) from per-IP flood
-	// throttling when running behind a local reverse proxy or local load tests.
-	if (clientIP.is_loopback() && getBoolean(ConfigManager::BYPASS_LOOPBACK_THROTTLE)) {
+	// Optionally exempt loopback addresses (127.0.0.1 / ::1 / ::ffff:127.0.0.1)
+	// from per-IP flood throttling when running behind a local reverse proxy or local load tests.
+	if (isLoopbackAddress(clientIP) && getBoolean(ConfigManager::BYPASS_LOOPBACK_THROTTLE)) {
 		return true;
 	}
 
@@ -73,7 +87,7 @@ boost::asio::ip::address getListenAddress()
 void openAcceptor(std::weak_ptr<ServicePort> weak_service, uint16_t port)
 {
 	if (const auto& service = weak_service.lock()) {
-		service->open(port);
+		boost::asio::post(service->getStrand(), [service, port]() { service->open(port); });
 	}
 }
 
@@ -114,7 +128,7 @@ void ServiceManager::stop()
 
 	for (auto&& servicePort : acceptors | std::views::values | std::views::as_const) {
 		try {
-			boost::asio::post(io_context, [servicePort]() { servicePort->onStopServer(); });
+			boost::asio::post(servicePort->getStrand(), [servicePort]() { servicePort->onStopServer(); });
 		} catch (boost::system::system_error& e) {
 			std::cout << "[ServiceManager::stop] Network Error: " << e.what() << std::endl;
 		}
@@ -217,7 +231,7 @@ void ServicePort::open(uint16_t port)
 	try {
 		auto address = getListenAddress();
 
-		acceptor = std::make_unique<ip::tcp::acceptor>(io_context, ip::tcp::endpoint{address, serverPort});
+		acceptor = std::make_unique<ip::tcp::acceptor>(strand, ip::tcp::endpoint{address, serverPort});
 		if (address.is_v6()) {
 			ip::v6_only option;
 			acceptor->get_option(option);

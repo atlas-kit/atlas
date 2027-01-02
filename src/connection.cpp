@@ -60,24 +60,37 @@ Connection::Connection(boost::asio::io_context& io_context, std::shared_ptr<cons
     service_port(std::move(service_port)),
     socket(strand),
     timeConnected(std::chrono::steady_clock::now())
-{
+{}
 
 void Connection::close(bool force)
 {
 	// any thread
 	ConnectionManager::getInstance().releaseConnection(shared_from_this());
 
-	std::lock_guard<std::recursive_mutex> lockClass(connectionLock);
-	connectionState = CONNECTION_STATE_DISCONNECTED;
+	bool shouldCloseSocket = false;
+	{
+		std::lock_guard<std::recursive_mutex> lockClass(connectionLock);
+		connectionState = CONNECTION_STATE_DISCONNECTED;
 
-	if (protocol) {
-		g_dispatcher.addTask([protocol = protocol]() { protocol->release(); });
+		if (protocol) {
+			g_dispatcher.addTask([protocol = protocol]() { protocol->release(); });
+		}
+
+		if (force) {
+			messageQueue.clear();
+		}
+
+		if (messageQueue.empty() || force) {
+			shouldCloseSocket = true;
+		} else {
+			// will be closed by the destructor or onWriteOperation
+		}
 	}
 
-	if (messageQueue.empty() || force) {
-		closeSocket();
-	} else {
-		// will be closed by the destructor or onWriteOperation
+	if (shouldCloseSocket) {
+		// Serialize timer cancellation and socket shutdown on the connection strand
+		// so they cannot race with an unlocked internalSend() running on a worker thread.
+		boost::asio::dispatch(strand, recycled([thisPtr = shared_from_this()]() { thisPtr->closeSocket(); }));
 	}
 }
 
@@ -303,6 +316,14 @@ void Connection::send(const std::shared_ptr<OutputMessage>& msg)
 
 void Connection::internalSend(const std::shared_ptr<OutputMessage>& msg)
 {
+	{
+		std::lock_guard<std::recursive_mutex> lockClass(connectionLock);
+		if (connectionState == CONNECTION_STATE_DISCONNECTED && messageQueue.empty()) {
+			closeSocket();
+			return;
+		}
+	}
+
 	protocol->onSendMessage(msg);
 	try {
 		writeTimer.expires_after(std::chrono::seconds(CONNECTION_WRITE_TIMEOUT));
@@ -310,10 +331,13 @@ void Connection::internalSend(const std::shared_ptr<OutputMessage>& msg)
 			Connection::handleTimeout(thisPtr, error);
 		}));
 
-		boost::asio::async_write(socket, boost::asio::buffer(msg->getOutputBuffer(), msg->getLength()),
-		                         recycled([thisPtr = shared_from_this()](const boost::system::error_code& error, auto) {
-			                         thisPtr->onWriteOperation(error);
-		                         }));
+		// Capture msg in the write completion handler so the underlying buffer stays
+		// alive until async_write finishes, even if messageQueue is cleared by close().
+		boost::asio::async_write(
+		    socket, boost::asio::buffer(msg->getOutputBuffer(), msg->getLength()),
+		    recycled([thisPtr = shared_from_this(), msg](const boost::system::error_code& error, auto) {
+			    thisPtr->onWriteOperation(error);
+		    }));
 	} catch (boost::system::system_error& e) {
 		std::cout << "[Network error - Connection::internalSend] " << e.what() << std::endl;
 		close(FORCE_CLOSE);

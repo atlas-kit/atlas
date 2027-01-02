@@ -38,7 +38,9 @@ public:
 class ServicePort : public std::enable_shared_from_this<ServicePort>
 {
 public:
-	explicit ServicePort(boost::asio::io_context& io_context) : io_context(io_context) {}
+	explicit ServicePort(boost::asio::io_context& io_context) :
+	    io_context(io_context), strand(boost::asio::make_strand(io_context))
+	{}
 	~ServicePort();
 
 	// non-copyable
@@ -56,10 +58,13 @@ public:
 	void onStopServer();
 	void onAccept(std::shared_ptr<Connection> connection, const boost::system::error_code& error);
 
+	auto& getStrand() { return strand; }
+
 private:
 	void accept();
 
 	boost::asio::io_context& io_context;
+	boost::asio::strand<boost::asio::io_context::executor_type> strand;
 	std::unique_ptr<boost::asio::ip::tcp::acceptor> acceptor;
 	std::vector<std::shared_ptr<ServiceBase>> services;
 
