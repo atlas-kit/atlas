@@ -1217,11 +1217,11 @@ void Creature::executeConditions(std::chrono::milliseconds interval)
 
 	// Small Buffer Optimization (16 pointers = 2 cache lines on stack) avoids per-creature
 	// heap allocation every second while staying 100% safe against re-entrant condition callbacks.
-	Condition* stackBuf[16];
+	std::array<Condition*, 16> stackBuf;
 	std::vector<Condition*> heapBuf;
-	Condition** snapshotData = stackBuf;
+	Condition** snapshotData = stackBuf.data();
 	const size_t snapshotSize = conditions.size();
-	if (snapshotSize > std::size(stackBuf)) {
+	if (snapshotSize > stackBuf.size()) {
 		heapBuf.reserve(snapshotSize);
 		for (const auto& condition : conditions) {
 			heapBuf.push_back(condition.get());
