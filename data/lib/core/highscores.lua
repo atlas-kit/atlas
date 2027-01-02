@@ -1,6 +1,6 @@
 highscoresMaxResults = 100
 highscoresPageSize = 20
-highscoresCacheTime = 30 * 60 -- time in seconds
+highscoresCacheTime = 60 -- time in seconds
 highscoresCache = {}
 clientIdsVocation = {}
 relatedIdsVocation = {}
@@ -123,12 +123,34 @@ local function chunk(source, index, size)
 	return table.slice(source, i, j)
 end
 
+local function normalizeVocation(vocation)
+	if not vocation or vocation == 0xFFFFFFFF then
+		return 0xFFFFFFFF
+	end
+	if relatedIdsVocation[vocation] then
+		return vocation
+	end
+	return VOCATION_NONE
+end
+
 local function get(self)
-	return highscoresCache[self.params.category][self.params.vocation or 0xFFFFFF] or false
+	local catCache = highscoresCache[self.params.category]
+	if not catCache then
+		return false
+	end
+	return catCache[normalizeVocation(self.params.vocation)] or false
 end
 
 local function set(self, data)
-	highscoresCache[self.params.category][self.params.vocation] = data
+	if not HIGHSCORES_QUERIES[self.params.category] then
+		return
+	end
+	local catCache = highscoresCache[self.params.category]
+	if not catCache then
+		catCache = {}
+		highscoresCache[self.params.category] = catCache
+	end
+	catCache[normalizeVocation(self.params.vocation)] = data
 end
 
 local function findPlayer(self, playerId)
@@ -218,7 +240,8 @@ local function fetch(self)
 end
 
 function Highscores(params)
-	if not highscoresCache[params.category] then
+	params.vocation = normalizeVocation(params.vocation)
+	if HIGHSCORES_QUERIES[params.category] and not highscoresCache[params.category] then
 		highscoresCache[params.category] = {}
 	end
 

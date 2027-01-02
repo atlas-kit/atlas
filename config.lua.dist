@@ -91,6 +91,7 @@ mysqlSock = ""
 -- checkDuplicateStorageKeys checks the values stored in the variables for duplicates.
 freePremium = false
 maxMessageBuffer = 4
+onlineListCacheTime = 30
 emoteSpells = false
 classicEquipmentSlots = false
 classicAttackSpeed = false
