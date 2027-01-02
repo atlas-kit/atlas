@@ -1904,7 +1904,8 @@ BlockType_t Player::blockHit(const std::shared_ptr<Creature>& attacker, CombatTy
 				continue;
 			}
 
-			const auto& item = inventory[slot];
+			// copied because using the last charge removes the item from the slot
+			const auto item = inventory[slot];
 			if (!item) {
 				continue;
 			}
