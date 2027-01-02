@@ -19,7 +19,7 @@ std::array<bool, ConfigManager::LAST_BOOLEAN_CONFIG> boolean = {};
 
 using ExperienceStages = std::vector<std::tuple<uint32_t, uint32_t, float>>;
 ExperienceStages expStages;
-std::array<int32_t, 256> opcodeCooldowns = {};
+std::array<std::atomic<int32_t>, 256> opcodeCooldowns = {};
 
 bool loaded = false;
 
@@ -94,15 +94,17 @@ bool getGlobalBoolean(lua_State* L, const char* identifier, const bool defaultVa
 // When omitted from config.lua, applies conservative 1,000 ms defaults for known heavy SQL/Lua opcodes.
 void loadOpcodeCooldowns(lua_State* L)
 {
-	opcodeCooldowns.fill(0);
+	for (auto& slot : opcodeCooldowns) {
+		slot.store(0, std::memory_order_relaxed);
+	}
 	lua_getglobal(L, "heavyOpcodeCooldowns");
 	if (lua_isnil(L, -1)) {
 		lua_pop(L, 1);
-		opcodeCooldowns[0xB1] = 1000;
-		opcodeCooldowns[0xE1] = 1000;
-		opcodeCooldowns[0xE2] = 1000;
-		opcodeCooldowns[0xE5] = 1000;
-		opcodeCooldowns[0xDC] = 1000;
+		opcodeCooldowns[0xB1].store(1000, std::memory_order_relaxed);
+		opcodeCooldowns[0xE1].store(1000, std::memory_order_relaxed);
+		opcodeCooldowns[0xE2].store(1000, std::memory_order_relaxed);
+		opcodeCooldowns[0xE5].store(1000, std::memory_order_relaxed);
+		opcodeCooldowns[0xDC].store(1000, std::memory_order_relaxed);
 		return;
 	}
 	if (!lua_istable(L, -1)) {
@@ -115,7 +117,7 @@ void loadOpcodeCooldowns(lua_State* L)
 			const int32_t op = static_cast<int32_t>(lua_tonumber(L, -2));
 			const int32_t ms = static_cast<int32_t>(lua_tonumber(L, -1));
 			if (op >= 0 && op <= 0xFF && ms > 0) {
-				opcodeCooldowns[static_cast<uint8_t>(op)] = ms;
+				opcodeCooldowns[static_cast<uint8_t>(op)].store(ms, std::memory_order_relaxed);
 			}
 		}
 		lua_pop(L, 1);
@@ -382,7 +384,10 @@ float ConfigManager::getExperienceStage(uint32_t level)
 	return std::get<2>(*it);
 }
 
-int32_t ConfigManager::getOpcodeCooldown(uint8_t opcode) { return opcodeCooldowns[opcode]; }
+int32_t ConfigManager::getOpcodeCooldown(uint8_t opcode)
+{
+	return opcodeCooldowns[opcode].load(std::memory_order_relaxed);
+}
 
 bool ConfigManager::setString(string_config_t what, std::string_view value)
 {
