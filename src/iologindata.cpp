@@ -206,14 +206,19 @@ bool IOLoginData::preloadPlayer(const std::shared_ptr<Player>& player)
 
 void IOLoginData::loadPlayerByIdAsync(uint32_t id, std::function<void(std::shared_ptr<DBResult>)> callback)
 {
-	g_databaseTasks.addWorkTask([id, cb = std::move(callback)](Database& db) mutable {
+	auto sharedCb = std::make_shared<std::function<void(std::shared_ptr<DBResult>)>>(std::move(callback));
+	const bool enqueued = g_databaseTasks.addWorkTask([id, sharedCb](Database& db) {
 		auto res = db.storeQuery(std::format(
 		    "SELECT `id`, `name`, `account_id`, `group_id`, `sex`, `vocation`, `experience`, `level`, `maglevel`, `health`, `healthmax`, `blessings`, `mana`, `manamax`, `manaspent`, `soul`, `lookbody`, `lookfeet`, `lookhead`, `looklegs`, `looktype`, `lookaddons`, `lookmount`, `lookmounthead`, `lookmountbody`, `lookmountlegs`, `lookmountfeet`, `posx`, `posy`, `posz`, `cap`, `lastlogin`, `lastlogout`, `lastip`, `conditions`, `skulltime`, `skull`, `town_id`, `balance`, `offlinetraining_time`, `offlinetraining_skill`, `stamina`, `skill_fist`, `skill_fist_tries`, `skill_club`, `skill_club_tries`, `skill_sword`, `skill_sword_tries`, `skill_axe`, `skill_axe_tries`, `skill_dist`, `skill_dist_tries`, `skill_shielding`, `skill_shielding_tries`, `skill_fishing`, `skill_fishing_tries`, `direction`, `save` FROM `players` WHERE `id` = {:d}",
 		    id));
-		g_dispatcher.addTask([res = std::move(res), cb = std::move(cb)]() mutable {
-			if (cb) cb(std::move(res));
+		g_dispatcher.addTask([res = std::move(res), sharedCb]() mutable {
+			if (*sharedCb) (*sharedCb)(std::move(res));
 		});
 	});
+	if (!enqueued && *sharedCb) {
+		// DatabaseTasks is stopping; invoke callback with nullptr so login reservations are released.
+		(*sharedCb)(nullptr);
+	}
 }
 
 bool IOLoginData::loadPlayerById(const std::shared_ptr<Player>& player, uint32_t id)
@@ -1283,31 +1288,39 @@ bool IOLoginData::savePlayerAsync(const std::shared_ptr<Player>& player)
 	// Register per-player_id anti-dupe barrier before dispatching to DatabaseTasks.
 	// Retry up to 3 times while holding the barrier if the transaction fails transiently.
 	g_savingPlayers.insert(guid);
-	auto dispatchSave = std::make_shared<std::function<void(int)>>();
-	*dispatchSave = [guid, queriesPtr, dispatchSave](int attempt) {
-		g_databaseTasks.addTransactionTask(*queriesPtr, [guid, queriesPtr, dispatchSave, attempt](bool ok) {
+	auto finishBarrier = [guid]() {
+		g_savingPlayers.erase(guid);
+		auto it = g_saveWaiters.find(guid);
+		if (it != g_saveWaiters.end()) {
+			auto waiters = std::move(it->second);
+			g_saveWaiters.erase(it);
+			for (auto& cb : waiters) {
+				if (cb) cb();
+			}
+		}
+	};
+	auto dispatchSave = std::make_shared<std::function<bool(int)>>();
+	*dispatchSave = [guid, queriesPtr, dispatchSave, finishBarrier](int attempt) -> bool {
+		return g_databaseTasks.addTransactionTask(*queriesPtr, [guid, queriesPtr, dispatchSave, finishBarrier, attempt](bool ok) {
 			if (!ok && attempt < 3) {
 				std::cout << "[Warning - IOLoginData::savePlayerAsync] Retrying save for player " << guid
 				          << " (attempt " << (attempt + 1) << "/3)." << std::endl;
-				(*dispatchSave)(attempt + 1);
-				return;
+				if ((*dispatchSave)(attempt + 1)) {
+					return;
+				}
 			}
 			if (!ok) {
 				std::cout << "[Error - IOLoginData::savePlayerAsync] Failed to save player " << guid
 				          << " after 3 attempts." << std::endl;
 			}
-			g_savingPlayers.erase(guid);
-			auto it = g_saveWaiters.find(guid);
-			if (it != g_saveWaiters.end()) {
-				auto waiters = std::move(it->second);
-				g_saveWaiters.erase(it);
-				for (auto& cb : waiters) {
-					if (cb) cb();
-				}
-			}
+			finishBarrier();
 		});
 	};
-	(*dispatchSave)(1);
+	if (!(*dispatchSave)(1)) {
+		// DatabaseTasks is not running; clear the barrier and let the caller fall back to synchronous savePlayer().
+		finishBarrier();
+		return false;
+	}
 	return true;
 }
 

@@ -37,8 +37,8 @@ public:
 
 	void addTask(std::string query, std::function<void(std::shared_ptr<DBResult>, bool)> callback = nullptr,
 	             bool store = false);
-	void addTransactionTask(std::vector<std::string> queries, std::function<void(bool)> callback = nullptr);
-	void addWorkTask(std::function<void(Database&)> work);
+	bool addTransactionTask(std::vector<std::string> queries, std::function<void(bool)> callback = nullptr);
+	bool addWorkTask(std::function<void(Database&)> work);
 
 	void threadMain();
 

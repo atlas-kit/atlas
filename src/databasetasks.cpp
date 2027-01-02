@@ -79,34 +79,41 @@ void DatabaseTasks::addTask(std::string query,
 	}
 }
 
-void DatabaseTasks::addTransactionTask(std::vector<std::string> queries, std::function<void(bool)> callback /* = nullptr*/)
+bool DatabaseTasks::addTransactionTask(std::vector<std::string> queries,
+                                       std::function<void(bool)> callback /* = nullptr*/)
 {
 	bool signal = false;
+	bool enqueued = false;
 	taskLock.lock();
 	if (getState() == THREAD_STATE_RUNNING) {
 		signal = tasks.empty();
 		tasks.emplace_back(std::move(queries), std::move(callback));
+		enqueued = true;
 	}
 	taskLock.unlock();
 
 	if (signal) {
 		taskSignal.notify_one();
 	}
+	return enqueued;
 }
 
-void DatabaseTasks::addWorkTask(std::function<void(Database&)> work)
+bool DatabaseTasks::addWorkTask(std::function<void(Database&)> work)
 {
 	bool signal = false;
+	bool enqueued = false;
 	taskLock.lock();
 	if (getState() == THREAD_STATE_RUNNING) {
 		signal = tasks.empty();
 		tasks.emplace_back(std::move(work));
+		enqueued = true;
 	}
 	taskLock.unlock();
 
 	if (signal) {
 		taskSignal.notify_one();
 	}
+	return enqueued;
 }
 
 void DatabaseTasks::runGroup(const std::vector<DatabaseTask>& group)
