@@ -16,6 +16,8 @@ namespace {
 std::array<std::string, ConfigManager::LAST_STRING_CONFIG> string = {};
 std::array<int32_t, ConfigManager::LAST_INTEGER_CONFIG> integer = {};
 std::array<bool, ConfigManager::LAST_BOOLEAN_CONFIG> boolean = {};
+std::atomic<int32_t> atomicMaxQueuedMessages{256};
+std::atomic<bool> atomicBypassLoopbackThrottle{false};
 
 using ExperienceStages = std::vector<std::tuple<uint32_t, uint32_t, float>>;
 ExperienceStages expStages;
@@ -239,7 +241,9 @@ bool ConfigManager::load()
 	boolean[TWO_FACTOR_AUTH] = getGlobalBoolean(L, "enableTwoFactorAuth", true);
 	boolean[CHECK_DUPLICATE_STORAGE_KEYS] = getGlobalBoolean(L, "checkDuplicateStorageKeys", false);
 	boolean[MONSTER_OVERSPAWN] = getGlobalBoolean(L, "monsterOverspawn", false);
-	boolean[BYPASS_LOOPBACK_THROTTLE] = getGlobalBoolean(L, "bypassLoopbackThrottle", false);
+	const bool bypassLoopback = getGlobalBoolean(L, "bypassLoopbackThrottle", false);
+	boolean[BYPASS_LOOPBACK_THROTTLE] = bypassLoopback;
+	atomicBypassLoopbackThrottle.store(bypassLoopback, std::memory_order_relaxed);
 
 	string[DEFAULT_PRIORITY] = getGlobalString(L, "defaultPriority", "high");
 	string[SERVER_NAME] = getGlobalString(L, "serverName", "");
@@ -276,7 +280,9 @@ bool ConfigManager::load()
 	integer[CHECK_EXPIRED_MARKET_OFFERS_EACH_MINUTES] = getGlobalNumber(L, "checkExpiredMarketOffersEachMinutes", 60);
 	integer[MAX_MARKET_OFFERS_AT_A_TIME_PER_PLAYER] = getGlobalNumber(L, "maxMarketOffersAtATimePerPlayer", 100);
 	integer[MAX_PACKETS_PER_SECOND] = getGlobalNumber(L, "maxPacketsPerSecond", 25);
-	integer[MAX_QUEUED_MESSAGES] = std::max<int32_t>(0, getGlobalNumber(L, "maxQueuedMessages", 256));
+	const int32_t maxQueued = std::max<int32_t>(0, getGlobalNumber(L, "maxQueuedMessages", 256));
+	integer[MAX_QUEUED_MESSAGES] = maxQueued;
+	atomicMaxQueuedMessages.store(maxQueued, std::memory_order_relaxed);
 	integer[SERVER_SAVE_NOTIFY_DURATION] = getGlobalNumber(L, "serverSaveNotifyDuration", 5);
 	integer[YELL_MINIMUM_LEVEL] = getGlobalNumber(L, "yellMinimumLevel", 2);
 	integer[MINIMUM_LEVEL_TO_SEND_PRIVATE] = getGlobalNumber(L, "minimumLevelToSendPrivate", 1);
@@ -318,6 +324,9 @@ const std::string& ConfigManager::getString(string_config_t what)
 
 int32_t ConfigManager::getNumber(integer_config_t what)
 {
+	if (what == MAX_QUEUED_MESSAGES) {
+		return atomicMaxQueuedMessages.load(std::memory_order_relaxed);
+	}
 	if (what >= LAST_INTEGER_CONFIG) {
 		std::cout << "[Warning - ConfigManager::getNumber] Accessing invalid index: " << what << std::endl;
 		return 0;
@@ -327,6 +336,9 @@ int32_t ConfigManager::getNumber(integer_config_t what)
 
 bool ConfigManager::getBoolean(boolean_config_t what)
 {
+	if (what == BYPASS_LOOPBACK_THROTTLE) {
+		return atomicBypassLoopbackThrottle.load(std::memory_order_relaxed);
+	}
 	if (what >= LAST_BOOLEAN_CONFIG) {
 		std::cout << "[Warning - ConfigManager::getBoolean] Accessing invalid index: " << what << std::endl;
 		return false;
@@ -366,6 +378,10 @@ bool ConfigManager::setNumber(integer_config_t what, int32_t value)
 		return false;
 	}
 
+	if (what == MAX_QUEUED_MESSAGES) {
+		value = std::max<int32_t>(0, value);
+		atomicMaxQueuedMessages.store(value, std::memory_order_relaxed);
+	}
 	integer[what] = value;
 	return true;
 }
@@ -377,6 +393,9 @@ bool ConfigManager::setBoolean(boolean_config_t what, bool value)
 		return false;
 	}
 
+	if (what == BYPASS_LOOPBACK_THROTTLE) {
+		atomicBypassLoopbackThrottle.store(value, std::memory_order_relaxed);
+	}
 	boolean[what] = value;
 	return true;
 }

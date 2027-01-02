@@ -34,21 +34,16 @@ void ConnectionManager::releaseConnection(const std::shared_ptr<Connection>& con
 
 void ConnectionManager::closeAll()
 {
-	std::lock_guard<std::mutex> lockClass(connectionManagerLock);
-
-	for (const auto& connection : connections) {
-		if (!connection->socket.is_open()) {
-			continue;
-		}
-
-		try {
-			connection->socket.shutdown(boost::asio::ip::tcp::socket::shutdown_both);
-			connection->socket.close();
-		} catch (boost::system::system_error& e) {
-			std::println("[Network error - {}] {}", __FUNCTION__, e.what());
-		}
+	std::vector<std::shared_ptr<Connection>> snapshot;
+	{
+		std::lock_guard<std::mutex> lockClass(connectionManagerLock);
+		snapshot.assign(connections.begin(), connections.end());
+		connections.clear();
 	}
-	connections.clear();
+
+	for (const auto& connection : snapshot) {
+		connection->close(Connection::FORCE_CLOSE);
+	}
 }
 
 // Connection
@@ -316,15 +311,17 @@ void Connection::send(const std::shared_ptr<OutputMessage>& msg)
 
 void Connection::internalSend(const std::shared_ptr<OutputMessage>& msg)
 {
+	std::shared_ptr<Protocol> proto;
 	{
 		std::lock_guard<std::recursive_mutex> lockClass(connectionLock);
-		if (connectionState == CONNECTION_STATE_DISCONNECTED && messageQueue.empty()) {
+		if ((connectionState == CONNECTION_STATE_DISCONNECTED && messageQueue.empty()) || !protocol) {
 			closeSocket();
 			return;
 		}
+		proto = protocol;
 	}
 
-	protocol->onSendMessage(msg);
+	proto->onSendMessage(msg);
 	try {
 		writeTimer.expires_after(std::chrono::seconds(CONNECTION_WRITE_TIMEOUT));
 		writeTimer.async_wait(recycled([thisPtr = weak_from_this()](const boost::system::error_code& error) {
